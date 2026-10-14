@@ -55,6 +55,14 @@ If the user's Folia `paperRef` drifts far from Paper build 40, see `upstream-syn
   with a clear message (config toggle `folia.allow-partial-edits`).
 - **Approach (long term):** see #11 (cross-region execution engine).
 - **Effort:** S (warning) · S–M (pre-flight check) · XL (real fix).
+- **Status (fork, `3d6267850` + `2dbe3cd66`, awaiting live retest):** skipped writes are counted and reported to the
+  actor after the edit (`worldedit.bukkit.folia.skipped-outside-region`, or a log warning without an actor). Commands
+  that take the selection (`@Selection` — the region, clipboard and generation commands) are pre-checked through the
+  new core `CommandSelectionEvent`: `FoliaRegionAccess.makeAccessible` loads the selection's chunks outwards from the
+  owned ones (so connected selections keep working regardless of iteration order) and the command is refused with
+  `worldedit.bukkit.folia.selection-not-accessible` if any chunk stays unowned. Selections over 65536 chunks skip the
+  pre-check. Not pre-checked: commands that read the selection themselves (`//count`, `//distr`, `//setbiome`, …),
+  `//paste`, brushes — they rely on the per-block guards.
 
 #### 2. Reads outside the executing region are unguarded
 - **Behaviour:** anything that reads the world outside the current region — masks (`//replace`, `//gmask`),
@@ -69,6 +77,11 @@ If the user's Folia `paperRef` drifts far from Paper build 40, see `upstream-syn
   `RegionOperationException` with a translated message ("…outside your current Folia region") instead of touching the
   world. Combine with the pre-flight check from #1 so most commands fail before doing anything.
 - **Effort:** S.
+- **Status (fork, `3d6267850`, awaiting live retest):** `BukkitWorld#getBlock`/`getFullBlock`/`getBiome` call
+  `FoliaRegionAccess.checkRead` first; on a Folia tick thread that doesn't own the chunk they throw a
+  `RegionOperationException` (`worldedit.bukkit.folia.read-outside-region`, with the coordinates). Non-tick threads
+  (async API users) are unchanged. Note the guard sits in the world, not an extent, because `EditSession#getBlock`
+  reads the world directly.
 
 #### 3. Console (and other global-thread) commands silently do nothing
 - **Behaviour:** console runs on the global region thread, which owns no chunks, so every write is filtered out
@@ -80,6 +93,9 @@ If the user's Folia `paperRef` drifts far from Paper build 40, see `upstream-syn
   for the selection's centre chunk — only valid when the whole selection fits in that region (re-use #1's check).
   Document the API rule for third-party plugins: create/use `EditSession`s on the owning region thread.
 - **Effort:** S (refuse) · M (dispatch).
+- **Status:** partly addressed by #1/#2 — console selection commands are now refused with the
+  "selection not accessible" message and reads fail with a clear error instead of "0 blocks affected". Dispatching to
+  the region scheduler is still open.
 
 ### P1 — blocked or unsafe features
 
@@ -142,6 +158,8 @@ If the user's Folia `paperRef` drifts far from Paper build 40, see `upstream-syn
   `rawSetBlock`/`smartSetBlock` paths), skip `BEFORE_REORDER`; resolve the Bukkit `World` once; check by chunk with a
   last-chunk cache (`isOwnedByCurrentRegion(world, cx, cz)`).
 - **Effort:** S (natural to do together with #1/#2).
+- **Status (fork, `3d6267850`):** done — wraps only `BEFORE_HISTORY` and `BEFORE_CHANGE`, resolves the Bukkit world
+  once, caches the last chunk's ownership.
 
 #### 10. Async command callbacks touching player state
 - **Behaviour:** `AsyncCommandBuilder` success callbacks run on WorldEdit's executor thread. Most only touch the session
@@ -174,7 +192,7 @@ If the user's Folia `paperRef` drifts far from Paper build 40, see `upstream-syn
 
 ## 4. Recommended order
 
-1. **#1 + #2 + #9 together** (S–M): make the Folia extent count/report skipped writes, guard reads with a clean
+1. ~~**#1 + #2 + #9 together**~~ (implemented on `fork/7.4.x`, awaiting retest) (S–M): make the Folia extent count/report skipped writes, guard reads with a clean
    message, add the pre-flight selection check, and slim the listener. Biggest UX win, no architecture change.
 2. **#5** (S): allow entity create/remove/read inside the owned region.
 3. **#4** (M): safe undo/redo.
