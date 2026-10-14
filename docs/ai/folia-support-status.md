@@ -55,7 +55,7 @@ If the user's Folia `paperRef` drifts far from Paper build 40, see `upstream-syn
   with a clear message (config toggle `folia.allow-partial-edits`).
 - **Approach (long term):** see #11 (cross-region execution engine).
 - **Effort:** S (warning) · S–M (pre-flight check) · XL (real fix).
-- **Status (fork, `3d6267850` + `2dbe3cd66`, awaiting live retest):** skipped writes are counted and reported to the
+- **Status (fork, `3d6267850` + `2dbe3cd66`, verified live 2026-10-14 except the skipped-writes message, §5.1):** skipped writes are counted and reported to the
   actor after the edit (`worldedit.bukkit.folia.skipped-outside-region`, or a log warning without an actor). Commands
   that take the selection (`@Selection` — the region, clipboard and generation commands) are pre-checked through the
   new core `CommandSelectionEvent`: `FoliaRegionAccess.makeAccessible` loads the selection's chunks outwards from the
@@ -77,7 +77,7 @@ If the user's Folia `paperRef` drifts far from Paper build 40, see `upstream-syn
   `RegionOperationException` with a translated message ("…outside your current Folia region") instead of touching the
   world. Combine with the pre-flight check from #1 so most commands fail before doing anything.
 - **Effort:** S.
-- **Status (fork, `3d6267850`, awaiting live retest):** `BukkitWorld#getBlock`/`getFullBlock`/`getBiome` call
+- **Status (fork, `3d6267850`, verified live 2026-10-14, §5.1):** `BukkitWorld#getBlock`/`getFullBlock`/`getBiome` call
   `FoliaRegionAccess.checkRead` first; on a Folia tick thread that doesn't own the chunk they throw a
   `RegionOperationException` (`worldedit.bukkit.folia.read-outside-region`, with the coordinates). Non-tick threads
   (async API users) are unchanged. Note the guard sits in the world, not an extent, because `EditSession#getBlock`
@@ -192,7 +192,7 @@ If the user's Folia `paperRef` drifts far from Paper build 40, see `upstream-syn
 
 ## 4. Recommended order
 
-1. ~~**#1 + #2 + #9 together**~~ (implemented on `fork/7.4.x`, awaiting retest) (S–M): make the Folia extent count/report skipped writes, guard reads with a clean
+1. ~~**#1 + #2 + #9 together**~~ (implemented on `fork/7.4.x`, verified live except the skipped-writes message) (S–M): make the Folia extent count/report skipped writes, guard reads with a clean
    message, add the pre-flight selection check, and slim the listener. Biggest UX win, no architecture change.
 2. **#5** (S): allow entity create/remove/read inside the owned region.
 3. **#4** (M): safe undo/redo.
@@ -218,7 +218,36 @@ the owning region thread.
 | #3 confirmed | console `/world folia263test`, `/pos1`, `/pos2`, `/set stone` → "Operation completed (0 blocks affected)." |
 | Expected per code, awaiting confirmation of chat output | `//butcher -a 30`, `//copy -e` + `//paste -o -e`, `//regen` → should print "This feature of WorldEdit is currently not supported on Folia." (not verifiable from the console: Folia forbids entity queries from the global thread, and the messages only reach the player's chat) |
 
-## 6. Baseline build
+### 5.1 Retest after the region guards (2026-10-14)
+
+Same server; jar built 21:38 from `fork/7.4.x` (contains `CommandSelectionEvent`, `FoliaRegionAccess`,
+`FoliaSelectionListener`). The test harness now captures the player's chat packets (client locale: Hungarian), so the
+messages below are what the player saw.
+
+| Result | Scenario |
+| :--- | :--- |
+| OK, no regression | near-region `//set`, `//replace`, `//undo`, `//redo`, `//count` (500 blocks, correct messages); `//setbiome` (~4100 blocks); `//smooth 1`, `//naturalize` without errors |
+| OK, no regression | long connected selection −30,121,−60 → 400,121,−60: 431/431 glass |
+| #1 fixed | isolated far `//set` (3000,100,3000 → 3004,102,3004): refused with `selection-not-accessible`, world unchanged (75 air) |
+| #1 fixed | far `//copy`: refused with `selection-not-accessible` |
+| #2 fixed | far `//count stone` (3000,60,3000 → 3004,70,3004): "Cannot read the world at 3000, 60, 3000: it is outside the Folia region you are in…", no stack trace, 0 ERROR lines in the server log. (`//count` reads the selection itself, so it hits the read guard, not the pre-check — as designed.) |
+| #3 improved | console `/world` + `//pos1` `//pos2` `//set`: refused with `selection-not-accessible` instead of "0 blocks affected"; console still can't edit |
+| #5/#6 confirmed via chat | `//butcher -a 30`, `//paste -o -e` (after `//copy -e` reported "1 entities affected"), `//regen` → "This feature of WorldEdit is currently not supported on Folia." |
+| Untested | `skipped-outside-region` message — needs a second region (another player) next to the edit |
+
+Cosmetic: the new `worldedit.bukkit.folia.*` keys have no Hungarian translation yet (English fallback; translations come
+from Crowdin upstream), and some existing Hungarian strings are mixed-language (e.g. "Redid 1 elérhető szerkesztés").
+
+## 6. Upstream bug candidates (not Folia-specific)
+
+- **`//schem load` without a file extension fails.** `//schem load wetest2` and `//schem load wetest2 sponge` fail with
+  "Invalid value for <schematic>, acceptable values are schematic filename"; `//schem load wetest2.schem` works.
+  `command/argument/SchematicConverter#convert` only accepts a path that exists as typed (`Files.exists`), so the
+  extension inference in `SchematicCommands#load` (`getSafeOpenFile` with the format's extensions) is never reached.
+  Seen on 7.4.6-SNAPSHOT, independent of Folia. Check upstream issues before fixing; a fix belongs in its own
+  upstream-style commit.
+
+## 7. Baseline build
 
 `gradlew.bat build -s --continue` on `version/7.4.x` @ `a642cf0af` (2026-10-14, Windows 11, JDK 25.0.4, cold caches,
 39m 46s): **BUILD FAILED, but only in NeoForge.**
