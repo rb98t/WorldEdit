@@ -122,14 +122,13 @@ If the user's Folia `paperRef` drifts far from Paper build 40, see `upstream-syn
 - **Effort:** S.
 
 #### 6. `//regen` is disabled
-- **Behaviour:** throws "not supported on Folia".
-- **Root cause:** `PaperweightAdapter#regenerate` (all adapters) creates a temporary `ServerLevel`, registers it in
-  `CraftServer.worlds` and blocks on `mainThreadProcessor.managedBlock(...)`; Folia supports neither runtime world
-  creation nor this blocking chunk generation.
-- **Approach:** a Folia-specific regenerator that builds `ProtoChunk`s with the original world's `ChunkGenerator`,
-  `RandomState` and structure manager without a `ServerLevel` (generation steps run off-thread, results copied back via
-  the region scheduler). Interim workaround to document: `//delchunks` + restart **(unverified on Folia)**.
-- **Effort:** XL.
+- **Behaviour (before):** threw "not supported on Folia".
+- **Root cause:** `PaperweightAdapter#regenerate` needs a temporary `ServerLevel`, which Folia can't host.
+- **Status (2026-10-15):** still disabled on `fork/7.4.x`. Direction: lift the limitation in Folia (runtime/temporary
+  world creation) rather than work around it in WorldEdit. Platform requirements and the parked WorldEdit-side
+  prototype (detached proto-chunk generation, local branch `fork/folia-regen-detached`, untested) are described in
+  [`regen-on-folia.md`](regen-on-folia.md).
+- **Effort:** XL in WorldEdit alone; the detached prototype was M, the Folia-side work is tracked in the Folia repo.
 
 ### P2 — performance, robustness
 
@@ -152,7 +151,11 @@ If the user's Folia `paperRef` drifts far from Paper build 40, see `upstream-syn
 
 #### 9a. Side effects at the region border (found 2026-10-14, fixed on the fork)
 - **Behaviour:** see §5.2 — deferred neighbour/shape updates of border blocks crashed the command.
-- **Status:** fixed by `FoliaRegionAccess.clipSideEffects` + thread-check safety net (pending retest).
+- **Status:** fixed by `FoliaRegionAccess.clipSideEffects` + thread-check safety net; **verified live** in the
+  two-player retest (2026-10-15): `//stack 250 east` → "2244 blocks changed" + "5256 skipped", no ERROR, `//undo` exact.
+- **Observation:** that `//stack` loaded a contiguous strip of chunks between the two players, and Folia merged the two
+  regions into one afterwards (`/tps`: 1 region, 2 players). Large edits can therefore join regions, which is normal
+  Folia behaviour but reduces parallelism until the chunks unload.
 
 #### 9. `FoliaExtentListener` cost
 - **Behaviour:** the listener does not check `event.getStage()`, so it is installed three times per `EditSession`
@@ -252,7 +255,7 @@ Same jar (21:38). Two players: rb98t near 0,0 and Uzoma at 2000,0 (`/tps` showed
 | OK | non-op player `//pos1`: permission denied |
 | OK | `//undo` after a partial `//stack`: undid exactly the written part, the original 30 blocks stayed |
 | OK | `skipped-outside-region` message: "5256 block changes were skipped…" after the `//stack` below |
-| **Bug, fixed in `f57705e0a` (pending retest)** | `//pos1 10,100,0`, `//pos2 19,100,2`, `//stack 250 east` → "2244 blocks changed", "5256 block changes were skipped…", then "Please report this error: [See console]": `IllegalStateException` "Cannot asynchronously load chunks" from `ServerChunkCache.syncLoad` ← `Level.getBlockState` ← `v26_3.PaperweightWorldNativeAccess.fireNeighborChanged` ← `notifyNeighbors` ← `WorldNativeAccess.markAndNotifyBlock` ← `applySideEffects` ← `BukkitWorld.applySideEffects` ← `SideEffectExtent` ← `EditSession.close`. The deferred neighbour updates of blocks written at the region border read neighbours in chunks the region doesn't own. |
+| **Bug, fixed in `f57705e0a`, verified 2026-10-15** | `//pos1 10,100,0`, `//pos2 19,100,2`, `//stack 250 east` → "2244 blocks changed", "5256 block changes were skipped…", then "Please report this error: [See console]": `IllegalStateException` "Cannot asynchronously load chunks" from `ServerChunkCache.syncLoad` ← `Level.getBlockState` ← `v26_3.PaperweightWorldNativeAccess.fireNeighborChanged` ← `notifyNeighbors` ← `WorldNativeAccess.markAndNotifyBlock` ← `applySideEffects` ← `BukkitWorld.applySideEffects` ← `SideEffectExtent` ← `EditSession.close`. The deferred neighbour updates of blocks written at the region border read neighbours in chunks the region doesn't own. |
 
 **Fix:** `BukkitWorld#setBlock` and `#applySideEffects` call `FoliaRegionAccess.clipSideEffects` first: when a
 changed block is within 2 blocks of a chunk the region doesn't own, the `NEIGHBORS` (neighbour notifications, shape
@@ -277,6 +280,11 @@ the server log; blocks at the border have no neighbour updates applied.
   extension inference in `SchematicCommands#load` (`getSafeOpenFile` with the format's extensions) is never reached.
   Seen on 7.4.6-SNAPSHOT, independent of Folia. Check upstream issues before fixing; a fix belongs in its own
   upstream-style commit.
+
+- **`//regen -b` reads biomes at the wrong position (Paper path).** `PaperweightAdapter#regenForWorld` (all adapters)
+  calls `ChunkAccess#getNoiseBiome(vec.x(), vec.y(), vec.z())` with block coordinates, but the method takes quart
+  coordinates (block >> 2), so the biome comes from a clamped/wrong cell (usually the top section). The Folia path
+  (`regenerateDetached`) uses `QuartPos.fromBlock`. Verify on Paper before reporting upstream.
 
 ## 7. Baseline build
 
