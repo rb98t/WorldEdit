@@ -498,6 +498,7 @@ public class BukkitWorld extends AbstractWorld {
     }
 
     private static volatile boolean hasWarnedImplError = false;
+    private static volatile boolean hasWarnedFoliaSideEffectError = false;
 
     private void checkFoliaRead(BlockVector3 position) {
         if (WorldEditPlugin.getInstance().isFolia()) {
@@ -529,11 +530,18 @@ public class BukkitWorld extends AbstractWorld {
 
     @Override
     public <B extends BlockStateHolder<B>> boolean setBlock(BlockVector3 position, B block, SideEffectSet sideEffects) {
+        boolean folia = WorldEditPlugin.getInstance().isFolia();
+        if (folia) {
+            sideEffects = FoliaRegionAccess.clipSideEffects(getWorld(), position, sideEffects);
+        }
         clearContainerBlockContents(position);
         if (worldNativeAccess != null) {
             try {
                 return worldNativeAccess.setBlock(position, block, sideEffects);
             } catch (Exception e) {
+                if (folia && FoliaRegionAccess.isThreadCheckFailure(e)) {
+                    throw FoliaRegionAccess.threadCheckFailed(position, e);
+                }
                 if (block instanceof BaseBlock baseBlock && baseBlock.getNbt() != null) {
                     LOGGER.warn("Tried to set a corrupt tile entity at " + position.toString()
                         + ": " + baseBlock.getNbt(), e);
@@ -566,7 +574,24 @@ public class BukkitWorld extends AbstractWorld {
     public Set<SideEffect> applySideEffects(BlockVector3 position, com.sk89q.worldedit.world.block.BlockState previousType,
             SideEffectSet sideEffectSet) {
         if (worldNativeAccess != null) {
-            worldNativeAccess.applySideEffects(position, previousType, sideEffectSet);
+            if (WorldEditPlugin.getInstance().isFolia()) {
+                sideEffectSet = FoliaRegionAccess.clipSideEffects(getWorld(), position, sideEffectSet);
+                try {
+                    worldNativeAccess.applySideEffects(position, previousType, sideEffectSet);
+                } catch (IllegalStateException e) {
+                    if (!FoliaRegionAccess.isThreadCheckFailure(e)) {
+                        throw e;
+                    }
+                    // The block is already changed; skip the rest of its side effects instead of failing the edit
+                    if (!hasWarnedFoliaSideEffectError) {
+                        hasWarnedFoliaSideEffectError = true;
+                        LOGGER.warn("Skipped side effects at " + position + " that reached another Folia region", e);
+                    }
+                    return ImmutableSet.of();
+                }
+            } else {
+                worldNativeAccess.applySideEffects(position, previousType, sideEffectSet);
+            }
             return Sets.intersection(
                     WorldEditPlugin.getInstance().getInternalPlatform().getSupportedSideEffects(),
                     sideEffectSet.getSideEffectsToApply()

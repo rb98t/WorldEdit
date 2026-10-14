@@ -22,6 +22,8 @@ package com.sk89q.worldedit.bukkit.folia;
 import com.sk89q.worldedit.math.BlockVector2;
 import com.sk89q.worldedit.math.BlockVector3;
 import com.sk89q.worldedit.regions.RegionOperationException;
+import com.sk89q.worldedit.util.SideEffect;
+import com.sk89q.worldedit.util.SideEffectSet;
 import com.sk89q.worldedit.util.formatting.text.TextComponent;
 import com.sk89q.worldedit.util.formatting.text.TranslatableComponent;
 import org.bukkit.Bukkit;
@@ -40,6 +42,13 @@ public final class FoliaRegionAccess {
     private static final BlockVector2[] NEIGHBOUR_OFFSETS = {
         BlockVector2.at(1, 0), BlockVector2.at(-1, 0), BlockVector2.at(0, 1), BlockVector2.at(0, -1),
     };
+
+    /**
+     * How far (in blocks) neighbour updates and shape updates of a changed block read and write around it.
+     */
+    private static final int SIDE_EFFECT_REACH = 2;
+
+    private static final String THREAD_CHECK_FAILURE_PREFIX = "Thread failed main thread check";
 
     private FoliaRegionAccess() {
     }
@@ -120,5 +129,78 @@ public final class FoliaRegionAccess {
         }
 
         return remaining.isEmpty();
+    }
+
+    /**
+     * Turn off the side effects that read or update neighbouring blocks if they could reach a chunk that the
+     * current region doesn't own.
+     *
+     * <p>Without this, neighbour notifications and shape updates of a block changed at the region border read the
+     * neighbouring chunk, which makes Folia throw ("Cannot asynchronously load chunks"). The block itself is still
+     * changed; only its neighbours are not updated.</p>
+     *
+     * @param world the world
+     * @param position the changed block
+     * @param sideEffects the requested side effects
+     * @return the side effects that are safe to apply
+     */
+    public static SideEffectSet clipSideEffects(World world, BlockVector3 position, SideEffectSet sideEffects) {
+        if (!sideEffects.shouldApply(SideEffect.NEIGHBORS)
+                && !sideEffects.shouldApply(SideEffect.UPDATE)
+                && !sideEffects.shouldApply(SideEffect.VALIDATION)) {
+            return sideEffects;
+        }
+        int minChunkX = (position.x() - SIDE_EFFECT_REACH) >> 4;
+        int maxChunkX = (position.x() + SIDE_EFFECT_REACH) >> 4;
+        int minChunkZ = (position.z() - SIDE_EFFECT_REACH) >> 4;
+        int maxChunkZ = (position.z() + SIDE_EFFECT_REACH) >> 4;
+        if (minChunkX == maxChunkX && minChunkZ == maxChunkZ) {
+            // Everything stays within the block's own chunk, which the edit already had to own
+            return sideEffects;
+        }
+        for (int chunkX = minChunkX; chunkX <= maxChunkX; chunkX++) {
+            for (int chunkZ = minChunkZ; chunkZ <= maxChunkZ; chunkZ++) {
+                if (!isOwned(world, chunkX, chunkZ)) {
+                    return sideEffects
+                        .with(SideEffect.NEIGHBORS, SideEffect.State.OFF)
+                        .with(SideEffect.UPDATE, SideEffect.State.OFF)
+                        .with(SideEffect.VALIDATION, SideEffect.State.OFF);
+                }
+            }
+        }
+        return sideEffects;
+    }
+
+    /**
+     * Check whether a throwable (or one of its causes) is a failed Folia thread-ownership check.
+     *
+     * @param throwable the throwable
+     * @return true if Folia rejected an access from the current thread
+     */
+    public static boolean isThreadCheckFailure(Throwable throwable) {
+        for (Throwable current = throwable; current != null; current = current.getCause()) {
+            if (current instanceof IllegalStateException
+                    && current.getMessage() != null
+                    && current.getMessage().startsWith(THREAD_CHECK_FAILURE_PREFIX)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Create the user-facing error for a change that Folia rejected because it reached another region.
+     *
+     * @param position the position being changed
+     * @param cause the failed thread check
+     * @return the exception to throw
+     */
+    public static RuntimeException threadCheckFailed(BlockVector3 position, Throwable cause) {
+        RegionOperationException exception = new RegionOperationException(TranslatableComponent.of(
+            "worldedit.bukkit.folia.thread-check-failed",
+            TextComponent.of(position.x() + ", " + position.y() + ", " + position.z())
+        ));
+        exception.initCause(cause);
+        return new RuntimeException(exception);
     }
 }
