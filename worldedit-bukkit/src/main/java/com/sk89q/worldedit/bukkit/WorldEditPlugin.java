@@ -32,6 +32,7 @@ import com.sk89q.worldedit.bukkit.adapter.AdapterLoadException;
 import com.sk89q.worldedit.bukkit.adapter.BukkitImplAdapter;
 import com.sk89q.worldedit.bukkit.adapter.BukkitImplLoader;
 import com.sk89q.worldedit.bukkit.folia.FoliaExtentListener;
+import com.sk89q.worldedit.bukkit.folia.FoliaSelectionListener;
 import com.sk89q.worldedit.event.platform.CommandEvent;
 import com.sk89q.worldedit.event.platform.CommandSuggestionEvent;
 import com.sk89q.worldedit.event.platform.ConfigurationLoadEvent;
@@ -184,6 +185,7 @@ public class WorldEditPlugin extends JavaPlugin implements TabCompleter {
         if (isFolia()) {
             // Inject Folia-anti-break extent
             WorldEdit.getInstance().getEventBus().register(new FoliaExtentListener());
+            WorldEdit.getInstance().getEventBus().register(new FoliaSelectionListener());
         }
     }
 

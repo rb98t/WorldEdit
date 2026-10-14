@@ -19,6 +19,7 @@
 
 package com.sk89q.worldedit.bukkit.folia;
 
+import com.sk89q.worldedit.math.BlockVector2;
 import com.sk89q.worldedit.math.BlockVector3;
 import com.sk89q.worldedit.regions.RegionOperationException;
 import com.sk89q.worldedit.util.formatting.text.TextComponent;
@@ -26,10 +27,19 @@ import com.sk89q.worldedit.util.formatting.text.TranslatableComponent;
 import org.bukkit.Bukkit;
 import org.bukkit.World;
 
+import java.util.ArrayDeque;
+import java.util.Deque;
+import java.util.HashSet;
+import java.util.Set;
+
 /**
  * Helpers for checking which chunks the current Folia region thread may access.
  */
 public final class FoliaRegionAccess {
+
+    private static final BlockVector2[] NEIGHBOUR_OFFSETS = {
+        BlockVector2.at(1, 0), BlockVector2.at(-1, 0), BlockVector2.at(0, 1), BlockVector2.at(0, -1),
+    };
 
     private FoliaRegionAccess() {
     }
@@ -66,5 +76,49 @@ public final class FoliaRegionAccess {
                 TextComponent.of(position.x() + ", " + position.y() + ", " + position.z())
             )));
         }
+    }
+
+    /**
+     * Try to make every given chunk accessible from the current region thread.
+     *
+     * <p>Folia adds unloaded chunks next to a region to that region once a neighbouring chunk loads, so chunks
+     * connected to the current region are loaded outwards from it until all of them are owned. Chunks that are
+     * owned by another region, or not connected to the current one, can't be made accessible.</p>
+     *
+     * @param world the world
+     * @param chunks the chunks that will be accessed
+     * @return true if every chunk is now owned by the current region
+     */
+    public static boolean makeAccessible(World world, Set<BlockVector2> chunks) {
+        Set<BlockVector2> remaining = new HashSet<>(chunks);
+        Deque<BlockVector2> frontier = new ArrayDeque<>();
+        while (!remaining.isEmpty()) {
+            if (frontier.isEmpty()) {
+                // (Re-)seed from every chunk that is owned now, including ones that joined the region meanwhile
+                remaining.removeIf(chunk -> isOwned(world, chunk.x(), chunk.z()) && frontier.add(chunk));
+                if (frontier.isEmpty()) {
+                    break;
+                }
+            }
+            BlockVector2 chunk = frontier.poll();
+            boolean loaded = false;
+            for (BlockVector2 offset : NEIGHBOUR_OFFSETS) {
+                BlockVector2 neighbour = chunk.add(offset);
+                if (!remaining.contains(neighbour)) {
+                    continue;
+                }
+                if (!loaded && !isOwned(world, neighbour.x(), neighbour.z())) {
+                    // Loading this (owned) chunk extends the region, which may bring the neighbour into it
+                    var _ = world.getChunkAt(chunk.x(), chunk.z());
+                    loaded = true;
+                }
+                if (isOwned(world, neighbour.x(), neighbour.z())) {
+                    remaining.remove(neighbour);
+                    frontier.add(neighbour);
+                }
+            }
+        }
+
+        return remaining.isEmpty();
     }
 }

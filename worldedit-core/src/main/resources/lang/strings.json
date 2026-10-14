@@ -507,5 +507,6 @@
     "worldedit.bukkit.unsupported-on-folia": "This feature of WorldEdit is currently not supported on Folia.",
     "worldedit.bukkit.unsupported-on-non-paper": "This feature of WorldEdit is currently not supported on non-Paper servers.",
     "worldedit.bukkit.folia.skipped-outside-region": "{0} block changes were skipped because they are outside the Folia region you are in. Move closer to the area or edit a smaller part of it.",
-    "worldedit.bukkit.folia.read-outside-region": "Cannot read the world at {0}: it is outside the Folia region you are in. Move closer to the area or use a smaller one."
+    "worldedit.bukkit.folia.read-outside-region": "Cannot read the world at {0}: it is outside the Folia region you are in. Move closer to the area or use a smaller one.",
+    "worldedit.bukkit.folia.selection-not-accessible": "Your selection is not inside the Folia region this command runs in: it is too far away, or overlaps the area of another region (e.g. near other players). Move closer to it or make it smaller."
 }
