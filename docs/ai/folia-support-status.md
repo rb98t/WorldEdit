@@ -2,7 +2,7 @@
 
 Audit of WorldEdit `7.4.6-SNAPSHOT` (fork base = `upstream/version/7.4.x` @ `a642cf0af`) against the user's
 Folia 26.3 (`C:\Projects\Folia`, branch `ver/26.3.x`, `paperRef=cc7ee9ae…`). Static code review only, no runtime
-testing yet. Items marked **(unverified)** need a smoke test on the local Folia server before work starts.
+testing at first; live results are in §5. Items still marked **(unverified)** need a smoke test on the local Folia server.
 
 Effort scale: **S** ≤ ½ day · **M** 1–3 days · **L** ~1 week · **XL** multi-week / architectural.
 
@@ -42,6 +42,11 @@ If the user's Folia `paperRef` drifts far from Paper build 40, see `upstream-syn
 - **Behaviour:** `//set`, `//replace`, `//paste`, `//stack`, `//move`, brushes, etc. apply only to blocks owned by
   the player's region; the rest is skipped with no warning. The "N blocks changed" message only counts accepted
   changes, so users see a smaller number and a half-done edit.
+- **Live test correction:** unloaded chunks *next to* the region are already owned by it (Folia keeps empty padding
+  sections around loaded chunks), and loading them from the region thread grows the region further. So a long
+  selection that starts near the player (x = −30 → 400, far beyond view distance) is set completely. Only areas that
+  are not connected to the player's region, or that belong to another region, are dropped — and the result can depend
+  on the iteration order (an edit that starts at the far end drops the far part).
 - **Root cause:** `worldedit-bukkit/.../bukkit/folia/FoliaExtentListener.java` returns `false` instead of reporting;
   WorldEdit has no cross-region execution model.
 - **Approach (short term):** count rejected positions in the extent and, on `EditSession#close`/commit, tell the actor
@@ -57,7 +62,7 @@ If the user's Folia `paperRef` drifts far from Paper build 40, see `upstream-syn
   feature/tree generation neighbours — either throws Folia's `IllegalStateException`
   ("Cannot asynchronously load chunks" from `ServerChunkCache#syncLoad`) when the chunk is unloaded, or performs
   **racy reads** of chunks owned by another region thread when loaded. Users get a raw stack trace / "unknown error"
-  or a clipboard with inconsistent data. **(unverified — exact exception surface)**
+  or a clipboard with inconsistent data. Confirmed live for `//count` and `//copy` (§5).
 - **Root cause:** `FoliaExtentListener` only overrides `setBlock`/`setBiome`; `ChunkLoadingExtent` and the adapter read
   straight from `ServerLevel`.
 - **Approach:** override `getBlock`, `getFullBlock`, `getBiome` in the Folia extent: outside the region, throw a
@@ -178,7 +183,24 @@ If the user's Folia `paperRef` drifts far from Paper build 40, see `upstream-syn
 6. **#11 + #7** (XL): cross-region execution engine — only after 1–5 are in and smoke-tested.
 7. **#6** (XL): `//regen` on Folia, last.
 
-## 5. Baseline build
+## 5. Live test results (2026-10-14)
+
+Folia 26.3 @ `dedcd62`, `worldedit-bukkit-7.4.6-SNAPSHOT-dist.jar` built from `7ae714e03` (no Folia fixes yet);
+`v26_3.PaperweightAdapter` loaded without warnings. Commands were dispatched as a real creative player (at
+−46 91 −53, view distance 10) on the player's entity scheduler by a small test plugin; block results were counted on
+the owning region thread.
+
+| Result | Commands |
+| :--- | :--- |
+| OK, no console errors, result verified | `//pos1`, `//pos2`, `//set`, `//replace`, `//undo`, `//redo`, `//undo 2`, `//stack 1 up`, `//copy` + `//set air` + `//paste -o` (restored exactly), `//schem save -f` / `load` / `list` (file written) |
+| OK, no console errors, result not verified block by block | `//count`, `//size`, `//distr`, `//setbiome`, `//smooth 2`, `//forest oak 20`, `//naturalize`, `/up 2`, `/ascend` (position changed, so async teleport works) |
+| OK, better than expected (see #1) | `//set` on x = −30 → 400 at y = 120 (unloaded, beyond view distance): 431/431 blocks set |
+| #1 confirmed | `//set` on an isolated far area (3000,100,3000 → 3004,102,3004): nothing changed, no message, no console error |
+| #2 confirmed | `//count stone` on the far area: `IllegalStateException` "Thread failed main thread check: Cannot asynchronously load chunks" (`ServerChunkCache.syncLoad` ← `PaperweightAdapter.getBlock` ← `BukkitWorld.getBlock` ← `EditSession.getBlock` ← `BlockMask.test` ← `EditSession.countBlocks`), logged as WARN "Unable to retrieve block via impl adapter"; `//copy` on the same area: same exception, player gets "An unexpected error while handling a WorldEdit command" |
+| #3 confirmed | console `/world folia263test`, `/pos1`, `/pos2`, `/set stone` → "Operation completed (0 blocks affected)." |
+| Expected per code, awaiting confirmation of chat output | `//butcher -a 30`, `//copy -e` + `//paste -o -e`, `//regen` → should print "This feature of WorldEdit is currently not supported on Folia." (not verifiable from the console: Folia forbids entity queries from the global thread, and the messages only reach the player's chat) |
+
+## 6. Baseline build
 
 `gradlew.bat build -s --continue` on `version/7.4.x` @ `a642cf0af` (2026-10-14, Windows 11, JDK 25.0.4, cold caches,
 39m 46s): **BUILD FAILED, but only in NeoForge.**
