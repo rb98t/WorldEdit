@@ -150,6 +150,10 @@ If the user's Folia `paperRef` drifts far from Paper build 40, see `upstream-syn
   with `getRegionScheduler()` at the block; make `schedule` return a real id backed by a map of `ScheduledTask`s.
 - **Effort:** S.
 
+#### 9a. Side effects at the region border (found 2026-10-14, fixed on the fork)
+- **Behaviour:** see §5.2 — deferred neighbour/shape updates of border blocks crashed the command.
+- **Status:** fixed by `FoliaRegionAccess.clipSideEffects` + thread-check safety net (pending retest).
+
 #### 9. `FoliaExtentListener` cost
 - **Behaviour:** the listener does not check `event.getStage()`, so it is installed three times per `EditSession`
   (`BEFORE_CHANGE`, `BEFORE_REORDER`, `BEFORE_HISTORY`); each block does three ownership checks, each creating a Bukkit
@@ -238,7 +242,34 @@ messages below are what the player saw.
 Cosmetic: the new `worldedit.bukkit.folia.*` keys have no Hungarian translation yet (English fallback; translations come
 from Crowdin upstream), and some existing Hungarian strings are mixed-language (e.g. "Redid 1 elérhető szerkesztés").
 
-## 6. Upstream bug candidates (not Folia-specific)
+### 5.2 Two-region retest (2026-10-14)
+
+Same jar (21:38). Two players: rb98t near 0,0 and Uzoma at 2000,0 (`/tps` showed 2 regions).
+
+| Result | Scenario |
+| :--- | :--- |
+| OK | selection inside the other player's region (1995,100,−5 → 2005,102,5) + `//set`: refused with `selection-not-accessible` |
+| OK | non-op player `//pos1`: permission denied |
+| OK | `//undo` after a partial `//stack`: undid exactly the written part, the original 30 blocks stayed |
+| OK | `skipped-outside-region` message: "5256 block changes were skipped…" after the `//stack` below |
+| **Bug, fixed in `f57705e0a` (pending retest)** | `//pos1 10,100,0`, `//pos2 19,100,2`, `//stack 250 east` → "2244 blocks changed", "5256 block changes were skipped…", then "Please report this error: [See console]": `IllegalStateException` "Cannot asynchronously load chunks" from `ServerChunkCache.syncLoad` ← `Level.getBlockState` ← `v26_3.PaperweightWorldNativeAccess.fireNeighborChanged` ← `notifyNeighbors` ← `WorldNativeAccess.markAndNotifyBlock` ← `applySideEffects` ← `BukkitWorld.applySideEffects` ← `SideEffectExtent` ← `EditSession.close`. The deferred neighbour updates of blocks written at the region border read neighbours in chunks the region doesn't own. |
+
+**Fix:** `BukkitWorld#setBlock` and `#applySideEffects` call `FoliaRegionAccess.clipSideEffects` first: when a
+changed block is within 2 blocks of a chunk the region doesn't own, the `NEIGHBORS` (neighbour notifications, shape
+updates, physics), `UPDATE` (`onPlace`) and `VALIDATION` side effects are turned off for that block — the block is
+changed, its neighbours across the border are not updated. Lighting, network, entity AI and POI updates stay on
+(they only touch the block's own chunk or go through Folia's light engine). Safety net for longer shape-update chains:
+a Folia thread-check `IllegalStateException` during deferred side effects skips that block's side effects (logged
+once as WARN), and during an immediate `setBlock` it stops the edit with
+`worldedit.bukkit.folia.thread-check-failed` instead of "Please report this error". Folia itself still logs an ERROR
+with a stack trace for every failed check, so a clean log means the clipping caught it first.
+
+**Regression scenario (keep for every Folia change):** two players in separate regions; from the first player
+`//pos1 10,100,0`, `//pos2 19,100,2`, `//stack 250 east` toward the second region. Expected: blocks up to the region
+border are stacked, "N block changes were skipped…" is shown, no "Please report this error", no ERROR/stack trace in
+the server log; blocks at the border have no neighbour updates applied.
+
+
 
 - **`//schem load` without a file extension fails.** `//schem load wetest2` and `//schem load wetest2 sponge` fail with
   "Invalid value for <schematic>, acceptable values are schematic filename"; `//schem load wetest2.schem` works.
