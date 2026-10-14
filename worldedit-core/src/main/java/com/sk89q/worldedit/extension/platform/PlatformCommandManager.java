@@ -94,6 +94,7 @@ import com.sk89q.worldedit.command.util.SubCommandPermissionCondition;
 import com.sk89q.worldedit.entity.Entity;
 import com.sk89q.worldedit.entity.Player;
 import com.sk89q.worldedit.event.platform.CommandEvent;
+import com.sk89q.worldedit.event.platform.CommandSelectionEvent;
 import com.sk89q.worldedit.event.platform.CommandSuggestionEvent;
 import com.sk89q.worldedit.internal.annotation.OptionalArg;
 import com.sk89q.worldedit.internal.annotation.Selection;
@@ -108,8 +109,10 @@ import com.sk89q.worldedit.internal.command.exception.WorldEditExceptionConverte
 import com.sk89q.worldedit.internal.util.ErrorReporting;
 import com.sk89q.worldedit.internal.util.LogManagerCompat;
 import com.sk89q.worldedit.regions.Region;
+import com.sk89q.worldedit.regions.RegionOperationException;
 import com.sk89q.worldedit.session.request.Request;
 import com.sk89q.worldedit.util.eventbus.Subscribe;
+import com.sk89q.worldedit.util.formatting.text.Component;
 import com.sk89q.worldedit.util.formatting.text.TextComponent;
 import com.sk89q.worldedit.util.formatting.text.TranslatableComponent;
 import com.sk89q.worldedit.util.formatting.text.format.TextColor;
@@ -244,12 +247,27 @@ public final class PlatformCommandManager {
                     .orElseThrow(() -> new IllegalStateException("No LocalSession"));
                 return context.injectedValue(Key.of(World.class))
                     .map(world -> {
+                        Region selection;
                         try {
-                            return localSession.getSelection(world);
+                            selection = localSession.getSelection(world);
                         } catch (IncompleteRegionException e) {
                             exceptionConverter.convert(e);
                             throw new AssertionError("Should have thrown a new exception.", e);
                         }
+                        Optional<Actor> actor = context.injectedValue(Key.of(Actor.class));
+                        if (actor.isPresent()) {
+                            CommandSelectionEvent event = new CommandSelectionEvent(actor.get(), world, selection);
+                            worldEdit.getEventBus().post(event);
+                            if (event.isCancelled()) {
+                                Component reason = event.getCancelReason() != null
+                                    ? event.getCancelReason()
+                                    : TranslatableComponent.of("worldedit.error.selection-not-accessible");
+                                RegionOperationException e = new RegionOperationException(reason);
+                                exceptionConverter.convert(e);
+                                throw new AssertionError("Should have thrown a new exception.", e);
+                            }
+                        }
+                        return selection;
                     });
             });
         globalInjectedValues.injectValue(Key.of(EditSession.class),

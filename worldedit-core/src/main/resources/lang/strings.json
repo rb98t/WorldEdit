@@ -375,6 +375,7 @@
     "worldedit.error.invalid-number": "Number expected; string given.",
     "worldedit.error.invalid-number.matches": "Number expected; string \"{0}\" given.",
     "worldedit.error.incomplete-region": "Make a region selection first.",
+    "worldedit.error.selection-not-accessible": "This command cannot access your selection.",
     "worldedit.error.unknown-block": "Block name '{0}' was not recognized.",
     "worldedit.error.unknown-item": "Item name '{0}' was not recognized.",
     "worldedit.error.unknown-entity": "Entity name '{0}' was not recognized.",
