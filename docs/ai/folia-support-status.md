@@ -180,5 +180,13 @@ If the user's Folia `paperRef` drifts far from Paper build 40, see `upstream-syn
 
 ## 5. Baseline build
 
-`gradlew.bat build -s --continue` on `version/7.4.x` @ `a642cf0af` (2026-10-14, JDK 25.0.4): **see the commit that adds
-this file / the session report** — result recorded below once the run finishes.
+`gradlew.bat build -s --continue` on `version/7.4.x` @ `a642cf0af` (2026-10-14, Windows 11, JDK 25.0.4, cold caches,
+39m 46s): **BUILD FAILED, but only in NeoForge.**
+
+- Passed: `:worldedit-core:build` (incl. tests), `:worldedit-bukkit:build` (incl. checkstyle, tests, `shadowJar`),
+  all Bukkit adapters including `adapter-26.3:compileJava`, Fabric, Sponge, CLI, verification checks.
+  Folia-ready jar: `worldedit-bukkit/build/libs/worldedit-bukkit-7.4.6-SNAPSHOT-dist.jar`.
+- Failed: `:worldedit-neoforge:neoFormPatchUserDev` — NeoGradle could not apply NeoForge's userdev patch to
+  `net/minecraft/world/level/block/Blocks.java` (hunks 0 and 1, "Patch failure"). This is an upstream NeoForge 26.3 /
+  NeoGradle toolchain issue (upstream's 26.3 commit already says NeoForge was untested), unrelated to Bukkit/Folia.
+  For fork work use `.\gradlew.bat :worldedit-bukkit:build :worldedit-core:test` until upstream fixes NeoForge.

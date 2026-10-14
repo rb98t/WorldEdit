@@ -78,6 +78,9 @@ Minecraft/Paper dev bundles for every adapter and takes a long time — run it i
 - Plugin jar for servers: `worldedit-bukkit/build/libs/worldedit-bukkit-<version>-dist.jar` (use the `-dist` jar).
 - License headers are enforced by the level-headered plugin (`buildlogic.common.gradle.kts`); see
   `.\gradlew.bat tasks --all` for the check/format task names on the current Crankcase version.
+- Known baseline issue (2026-10-14): the full `build` fails in `:worldedit-neoforge:neoFormPatchUserDev` (upstream
+  NeoForge 26.3 toolchain); everything else, including Bukkit and all adapters, builds. For Bukkit/Folia work use
+  `.\gradlew.bat :worldedit-bukkit:build :worldedit-core:test`.
 - CI (`.github/workflows/gradle.yml`) runs `./gradlew build -s` with Temurin 25 on Ubuntu and Windows.
 
 ## 4. Code conventions
