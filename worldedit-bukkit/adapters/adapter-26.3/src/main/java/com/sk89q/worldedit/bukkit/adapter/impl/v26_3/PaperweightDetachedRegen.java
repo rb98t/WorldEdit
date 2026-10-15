@@ -35,6 +35,7 @@ import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.chunk.status.ChunkStep;
 import net.minecraft.world.level.chunk.status.WorldGenContext;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -97,10 +98,26 @@ final class PaperweightDetachedRegen {
             // Neighbours of the target chunks need earlier statuses, as far out as the vanilla pyramid requires
             int radius = featuresStep.getAccumulatedRadiusOf(status);
             ChunkStep step = ChunkPyramid.GENERATION_PYRAMID.getStepTo(status);
+            // Features write into neighbouring chunks, so they must run one chunk at a time. The other steps only
+            // write their own chunk; the generator runs biome and terrain work on its background executor, so
+            // starting all chunks first and waiting afterwards generates them in parallel.
+            boolean parallel = status != ChunkStatus.FEATURES;
+            List<PendingStep> pending = new ArrayList<>();
             for (int chunkX = minChunkX - radius; chunkX <= maxChunkX + radius; chunkX++) {
                 for (int chunkZ = minChunkZ - radius; chunkZ <= maxChunkZ + radius; chunkZ++) {
-                    generateStep(step, chunkX, chunkZ);
+                    PendingStep started = startStep(step, chunkX, chunkZ);
+                    if (started == null) {
+                        continue;
+                    }
+                    if (parallel) {
+                        pending.add(started);
+                    } else {
+                        started.complete();
+                    }
                 }
+            }
+            for (PendingStep started : pending) {
+                started.complete();
             }
         }
 
@@ -114,10 +131,11 @@ final class PaperweightDetachedRegen {
         return chunks;
     }
 
-    private void generateStep(ChunkStep step, int chunkX, int chunkZ) {
+    @Nullable
+    private PendingStep startStep(ChunkStep step, int chunkX, int chunkZ) {
         DetachedHolder holder = holder(chunkX, chunkZ);
         if (holder.chunk.getPersistedStatus().isOrAfter(step.targetStatus())) {
-            return;
+            return null;
         }
         if (step.targetStatus() == ChunkStatus.STRUCTURE_STARTS) {
             // Same as the vanilla task, minus registering the starts with the real level's structure check
@@ -132,14 +150,19 @@ final class PaperweightDetachedRegen {
                 );
             }
             holder.chunk.setPersistedStatus(ChunkStatus.STRUCTURE_STARTS);
-            return;
+            return null;
         }
         int radius = step.directDependencies().getRadius();
         StaticCache2D<GenerationChunkHolder> cache = StaticCache2D.create(chunkX, chunkZ, radius, this::holder);
-        CompletableFuture<ChunkAccess> result = step.apply(context, cache, holder.chunk);
-        ChunkAccess generated = result.join();
-        if (generated instanceof ProtoChunk protoChunk && protoChunk != holder.chunk) {
-            holder.chunk = protoChunk;
+        return new PendingStep(holder, step.apply(context, cache, holder.chunk));
+    }
+
+    private record PendingStep(DetachedHolder holder, CompletableFuture<ChunkAccess> result) {
+        void complete() {
+            ChunkAccess generated = result.join();
+            if (generated instanceof ProtoChunk protoChunk && protoChunk != holder.chunk) {
+                holder.chunk = protoChunk;
+            }
         }
     }
 

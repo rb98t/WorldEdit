@@ -821,7 +821,10 @@ public final class PaperweightAdapter implements BukkitImplAdapter {
         }
 
         ServerLevel level = ((CraftWorld) bukkitWorld).getHandle();
+        long start = System.nanoTime();
         Map<ChunkPos, ChunkAccess> chunks = new PaperweightDetachedRegen(level).generate(region);
+        logger.fine(() -> "Generated " + chunks.size() + " chunks for regen in "
+            + (System.nanoTime() - start) / 1_000_000 + " ms");
         try {
             for (BlockVector3 vec : region) {
                 BlockPos pos = new BlockPos(vec.x(), vec.y(), vec.z());

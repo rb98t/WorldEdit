@@ -206,6 +206,12 @@ public class BukkitWorld extends AbstractWorld {
             if (adapter == null) {
                 throw new RuntimeException(new RegionOperationException(TranslatableComponent.of("worldedit.bukkit.unsupported-on-folia")));
             }
+            if (options.getSeed().isPresent()) {
+                throw new RuntimeException(new RegionOperationException(TranslatableComponent.of("worldedit.bukkit.folia.regen-seed-unsupported")));
+            }
+            if (!FoliaRegionAccess.makeAccessible(getWorld(), region.getChunks())) {
+                throw new RuntimeException(new RegionOperationException(TranslatableComponent.of("worldedit.bukkit.folia.selection-not-accessible")));
+            }
             try {
                 return adapter.regenerateDetached(getWorld(), region, extent, options);
             } catch (UnsupportedOperationException e) {
