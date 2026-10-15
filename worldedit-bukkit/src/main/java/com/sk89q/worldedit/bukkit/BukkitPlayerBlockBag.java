@@ -20,12 +20,14 @@
 package com.sk89q.worldedit.bukkit;
 
 import com.sk89q.worldedit.blocks.BaseItemStack;
+import com.sk89q.worldedit.bukkit.folia.FoliaEntityCalls;
 import com.sk89q.worldedit.extent.inventory.BlockBag;
 import com.sk89q.worldedit.extent.inventory.BlockBagException;
 import com.sk89q.worldedit.extent.inventory.OutOfBlocksException;
 import com.sk89q.worldedit.extent.inventory.OutOfSpaceException;
 import com.sk89q.worldedit.util.Location;
 import com.sk89q.worldedit.world.block.BlockState;
+import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 
@@ -48,7 +50,12 @@ public class BukkitPlayerBlockBag extends BlockBag {
      */
     private void loadInventory() {
         if (items == null) {
-            items = player.getInventory().getContents();
+            if (WorldEditPlugin.getInstance().isFolia() && !Bukkit.isPrimaryThread()) {
+                // Called from a worker thread on Folia: read the inventory on the player's thread
+                items = FoliaEntityCalls.call(WorldEditPlugin.getInstance(), player, () -> player.getInventory().getContents());
+            } else {
+                items = player.getInventory().getContents();
+            }
         }
     }
 
@@ -167,7 +174,12 @@ public class BukkitPlayerBlockBag extends BlockBag {
     @Override
     public void flushChanges() {
         if (items != null) {
-            player.getInventory().setContents(items);
+            ItemStack[] contents = items;
+            if (WorldEditPlugin.getInstance().isFolia() && !Bukkit.isPrimaryThread()) {
+                FoliaEntityCalls.run(WorldEditPlugin.getInstance(), player, () -> player.getInventory().setContents(contents));
+            } else {
+                player.getInventory().setContents(contents);
+            }
             items = null;
         }
     }

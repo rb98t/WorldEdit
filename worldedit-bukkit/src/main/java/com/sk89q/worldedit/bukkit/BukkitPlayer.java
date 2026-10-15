@@ -23,6 +23,7 @@ import com.sk89q.util.StringUtil;
 import com.sk89q.worldedit.WorldEditException;
 import com.sk89q.worldedit.blocks.BaseItemStack;
 import com.sk89q.worldedit.bukkit.adapter.BukkitImplAdapter;
+import com.sk89q.worldedit.bukkit.folia.FoliaEntityCalls;
 import com.sk89q.worldedit.entity.BaseEntity;
 import com.sk89q.worldedit.extension.platform.AbstractPlayerActor;
 import com.sk89q.worldedit.extent.inventory.BlockBag;
@@ -53,7 +54,10 @@ import org.enginehub.linbus.tree.LinCompoundTag;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Supplier;
 import javax.annotation.Nullable;
 
 public class BukkitPlayer extends AbstractPlayerActor {
@@ -70,6 +74,25 @@ public class BukkitPlayer extends AbstractPlayerActor {
         this.player = player;
     }
 
+    private final Map<String, Boolean> offThreadPermissions = new ConcurrentHashMap<>();
+
+    /**
+     * On Folia, most player methods may only run on the player's own thread. WorldEdit calls them from worker threads
+     * (the Folia edit engine, async command callbacks), so those calls are moved to the player's entity scheduler.
+     * Calls from another region's tick thread can't wait for the player's region and stay direct.
+     */
+    private boolean onOtherThread() {
+        return WorldEditPlugin.getInstance().isFolia() && !Bukkit.isPrimaryThread() && !Bukkit.isOwnedByCurrentRegion(player);
+    }
+
+    private <T> T onPlayerThread(Supplier<T> task) {
+        return FoliaEntityCalls.call(plugin, player, task);
+    }
+
+    private void runOnPlayerThread(Runnable task) {
+        FoliaEntityCalls.run(plugin, player, task);
+    }
+
     @Override
     public UUID getUniqueId() {
         return player.getUniqueId();
@@ -77,6 +100,9 @@ public class BukkitPlayer extends AbstractPlayerActor {
 
     @Override
     public BaseItemStack getItemInHand(HandSide handSide) {
+        if (onOtherThread()) {
+            return onPlayerThread(() -> getItemInHand(handSide));
+        }
         ItemStack itemStack = handSide == HandSide.MAIN_HAND
                 ? player.getInventory().getItemInMainHand()
                 : player.getInventory().getItemInOffHand();
@@ -85,6 +111,15 @@ public class BukkitPlayer extends AbstractPlayerActor {
 
     @Override
     public BaseBlock getBlockInHand(HandSide handSide) throws WorldEditException {
+        if (onOtherThread()) {
+            return onPlayerThread(() -> {
+                try {
+                    return getBlockInHand(handSide);
+                } catch (WorldEditException e) {
+                    throw new RuntimeException(e);
+                }
+            });
+        }
         ItemStack itemStack = handSide == HandSide.MAIN_HAND
                 ? player.getInventory().getItemInMainHand()
                 : player.getInventory().getItemInOffHand();
@@ -99,17 +134,28 @@ public class BukkitPlayer extends AbstractPlayerActor {
     @SuppressWarnings("deprecation") // Paper's deprecation, we need to support Spigot still
     @Override
     public String getDisplayName() {
+        if (onOtherThread()) {
+            return onPlayerThread(() -> getDisplayName());
+        }
         return player.getDisplayName();
     }
 
     @Override
     public void giveItem(BaseItemStack itemStack) {
+        if (onOtherThread()) {
+            runOnPlayerThread(() -> giveItem(itemStack));
+            return;
+        }
         player.getInventory().addItem(BukkitAdapter.adapt(itemStack));
     }
 
     @Override
     @Deprecated
     public void printRaw(String msg) {
+        if (onOtherThread()) {
+            runOnPlayerThread(() -> printRaw(msg));
+            return;
+        }
         for (String part : msg.split("\n", 0)) {
             player.sendMessage(part);
         }
@@ -118,6 +164,10 @@ public class BukkitPlayer extends AbstractPlayerActor {
     @Override
     @Deprecated
     public void print(String msg) {
+        if (onOtherThread()) {
+            runOnPlayerThread(() -> print(msg));
+            return;
+        }
         for (String part : msg.split("\n", 0)) {
             player.sendMessage("§d" + part);
         }
@@ -126,6 +176,10 @@ public class BukkitPlayer extends AbstractPlayerActor {
     @Override
     @Deprecated
     public void printDebug(String msg) {
+        if (onOtherThread()) {
+            runOnPlayerThread(() -> printDebug(msg));
+            return;
+        }
         for (String part : msg.split("\n", 0)) {
             player.sendMessage("§7" + part);
         }
@@ -134,6 +188,10 @@ public class BukkitPlayer extends AbstractPlayerActor {
     @Override
     @Deprecated
     public void printError(String msg) {
+        if (onOtherThread()) {
+            runOnPlayerThread(() -> printError(msg));
+            return;
+        }
         for (String part : msg.split("\n", 0)) {
             player.sendMessage("§c" + part);
         }
@@ -141,11 +199,19 @@ public class BukkitPlayer extends AbstractPlayerActor {
 
     @Override
     public void print(Component component) {
+        if (onOtherThread()) {
+            runOnPlayerThread(() -> print(component));
+            return;
+        }
         TextAdapter.sendMessage(player, WorldEditText.format(component, getLocale()));
     }
 
     @Override
     public boolean trySetPosition(Vector3 pos, float pitch, float yaw) {
+        if (onOtherThread()) {
+            runOnPlayerThread(() -> trySetPosition(pos, pitch, yaw));
+            return true;
+        }
         Location location = new Location(player.getWorld(), pos.x(), pos.y(),
                 pos.z(), yaw, pitch);
         if (WorldEditPlugin.getInstance().isFolia()) {
@@ -168,16 +234,27 @@ public class BukkitPlayer extends AbstractPlayerActor {
 
     @Override
     public GameMode getGameMode() {
+        if (onOtherThread()) {
+            return onPlayerThread(() -> getGameMode());
+        }
         return GameModes.get(player.getGameMode().name().toLowerCase(Locale.ROOT));
     }
 
     @Override
     public void setGameMode(GameMode gameMode) {
+        if (onOtherThread()) {
+            runOnPlayerThread(() -> setGameMode(gameMode));
+            return;
+        }
         player.setGameMode(org.bukkit.GameMode.valueOf(gameMode.id().toUpperCase(Locale.ROOT)));
     }
 
     @Override
     public boolean hasPermission(String perm) {
+        if (onOtherThread()) {
+            // Bukkit's op check needs the player's thread; cache per wrapper, which lives for one command
+            return offThreadPermissions.computeIfAbsent(perm, p -> onPlayerThread(() -> hasPermission(p)));
+        }
         return (!plugin.getLocalConfiguration().noOpPermissions && player.isOp())
                 || plugin.getPermissionsResolver().hasPermission(
                         player.getWorld().getName(), player, perm);
@@ -190,6 +267,10 @@ public class BukkitPlayer extends AbstractPlayerActor {
 
     @Override
     public void dispatchCUIEvent(CUIEvent event) {
+        if (onOtherThread()) {
+            runOnPlayerThread(() -> dispatchCUIEvent(event));
+            return;
+        }
         String[] params = event.getParameters();
         String send = event.getTypeId();
         if (params.length > 0) {
@@ -204,11 +285,18 @@ public class BukkitPlayer extends AbstractPlayerActor {
 
     @Override
     public boolean isAllowedToFly() {
+        if (onOtherThread()) {
+            return onPlayerThread(() -> isAllowedToFly());
+        }
         return player.getAllowFlight();
     }
 
     @Override
     public void setFlying(boolean flying) {
+        if (onOtherThread()) {
+            runOnPlayerThread(() -> setFlying(flying));
+            return;
+        }
         player.setFlying(flying);
     }
 
@@ -230,6 +318,10 @@ public class BukkitPlayer extends AbstractPlayerActor {
 
     @Override
     public boolean setLocation(com.sk89q.worldedit.util.Location location) {
+        if (onOtherThread()) {
+            runOnPlayerThread(() -> setLocation(location));
+            return true;
+        }
         if (WorldEditPlugin.getInstance().isFolia()) {
             var _  = player.teleportAsync(BukkitAdapter.adapt(location));
             return true;
@@ -241,6 +333,9 @@ public class BukkitPlayer extends AbstractPlayerActor {
     @SuppressWarnings("deprecation") // Paper's deprecation, we need to support Spigot still
     @Override
     public Locale getLocale() {
+        if (onOtherThread()) {
+            return onPlayerThread(() -> getLocale());
+        }
         return TextUtils.getLocaleByMinecraftTag(player.getLocale());
     }
 
@@ -305,6 +400,10 @@ public class BukkitPlayer extends AbstractPlayerActor {
 
     @Override
     public <B extends BlockStateHolder<B>> void sendFakeBlock(BlockVector3 pos, B block) {
+        if (onOtherThread()) {
+            runOnPlayerThread(() -> sendFakeBlock(pos, block));
+            return;
+        }
         Location loc = new Location(player.getWorld(), pos.x(), pos.y(), pos.z());
         if (block == null) {
             player.sendBlockChange(loc, player.getWorld().getBlockAt(loc).getBlockData());
