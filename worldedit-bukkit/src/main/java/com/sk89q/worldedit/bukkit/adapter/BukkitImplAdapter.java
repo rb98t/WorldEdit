@@ -273,6 +273,28 @@ public interface BukkitImplAdapter {
     }
 
     /**
+     * Copy a chunk so that another thread can read and modify the copy. Must be called on the thread that owns the
+     * chunk; loads the chunk if needed.
+     *
+     * @param world the world
+     * @param chunkX the chunk X coordinate
+     * @param chunkZ the chunk Z coordinate
+     * @return the snapshot
+     */
+    default ChunkSnapshotAccess snapshotChunk(World world, int chunkX, int chunkZ) {
+        throw new UnsupportedOperationException("This adapter does not support chunk snapshots");
+    }
+
+    /**
+     * Check whether {@link #snapshotChunk(World, int, int)} is supported.
+     *
+     * @return true if chunk snapshots are supported
+     */
+    default boolean supportsChunkSnapshots() {
+        return false;
+    }
+
+    /**
      * Clears the contents of a Clearable block.
      *
      * @param world The world
