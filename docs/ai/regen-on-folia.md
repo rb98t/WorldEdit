@@ -1,7 +1,8 @@
 # `//regen` on Folia
 
 Status (2026-10-15): **implemented on `fork/7.4.x`** (adapter `v26_3` only), commits "Support //regen without a
-temporary world" and "Generate regen chunks in parallel, refuse seeds". Awaiting live retest. See also gap #6 in
+temporary world", "Generate regen chunks in parallel, refuse seeds" and "Fix //regen crash on structure starts".
+First live test 2026-10-15 (§7): works except areas with structure starts, fixed since; awaiting retest of G4/G8. See also gap #6 in
 [`folia-support-status.md`](folia-support-status.md).
 
 ## 1. How regen works on Paper (unchanged)
@@ -70,15 +71,24 @@ For the unchanged Paper path (`doRegen`) to work on Folia, Folia would have to s
 
 - **The command's region thread waits** for the generation (WorldEdit commands are synchronous; writing back later
   would need an asynchronous command flow in core). Terrain/biome work runs in parallel on the background executor,
-  but the region still pauses until generation and copying finish; cost grows with the selection's chunk box `n×m`: structure starts for `(n+20)(m+20)` chunks (cheap per
-  chunk unless a structure starts there), biomes for `(n+4)(m+4)`, terrain (the expensive part) for `(n+2)(m+2)`,
-  features for `n×m`. Estimate (not measured yet): 0.5–2 s for a 1-chunk selection, more near large structures.
+  but the region still pauses until generation and copying finish. Cost grows with the selection's chunk box `n×m`
+  (including the one-chunk feature margin): structure starts for `(n+22)(m+22)` chunks (cheap per chunk unless a
+  structure starts there), biomes for `(n+6)(m+6)`, terrain (the expensive part) for `(n+4)(m+4)`, features for
+  `(n+2)(m+2)`. Estimate (not measured yet): 0.5–2 s for a 1-chunk selection, more near large structures.
   Generation time is logged at `FINE` by the adapter.
 - **No seed override** (`//regen <seed>`): refused with a clear message; same limitation as Paper on 26.1+.
+- **Structure starts run off the tick thread** (background executor): Paper fires the async-only
+  `AsyncStructureSpawnEvent` while creating them, so plugins listening to it see regen like normal world generation.
+- **Unexpected failures** are logged with a stack trace and shown as `worldedit.bukkit.folia.regen-failed`, not
+  "Please report this error".
 - **No temporary worlds**: nothing is registered or written to disk, so repeated regens can't leak worlds; the
   generated proto-chunks are garbage once the command ends.
-- **Features crossing chunk borders**: only the selection's chunks get `FEATURES`, so trees/ores whose origin lies in a
-  neighbouring chunk are missing near the selection edge (same as the Paper path).
+- **Features crossing chunk borders**: the selection's chunks *and their direct neighbours* get `FEATURES` (one-chunk
+  margin = the features step's block-write radius), so trees and other decorations rooted next to the selection are
+  restored. They still won't match the original world exactly: vanilla decorates a chunk while its neighbours are in
+  various states and the order differs, and trees use positional randoms, so tree types/positions can differ
+  (first test: oak leaves 64→34, oak logs 4→1, 21 new birch leaves — measured before the margin was added).
+  Terrain blocks (stone, dirt, ores, gravel, grass) match the original.
 - **Not copied**: entities (structure mobs, item frames, …), light (relit by the normal `LIGHTING` side effect),
   heightmaps of the real chunk (updated by block changes), spawn step.
 - **Custom/plugin chunk generators** and datapack worldgen are used as configured for the world; plugin generators run on
@@ -101,3 +111,27 @@ For the unchanged Paper path (`doRegen`) to work on Folia, Folia would have to s
 9. Server log: no ERROR lines, no "Thread failed main thread check".
 10. Repeated regens (e.g. 10× the same area): `Bukkit.getWorlds()` unchanged (no `worldeditregentempworld`), no
     growing heap after GC, TPS of other regions unaffected.
+
+## 7. Live test results (2026-10-15, jar 18:39 = commits up to "Generate regen chunks in parallel, refuse seeds")
+
+| # | Scenario | Result |
+| :--- | :--- | :--- |
+| G1 | −40,55,20 → −31,85,29 (3100 blocks): `//set stone`, `//regen` | OK, "Régió újragenerálva." Terrain restored (andesite 326/326, stone 281/281, gravel 13/13, dirt 281→280, grass 96→97); trees differed (oak leaves 64→34, oak logs 4→1, new birch leaves 21, vine 1) → feature margin added since |
+| G2 | `//setbiome desert`, `//regen -b` | OK: `execute if biome -35 70 24 minecraft:desert` fails afterwards (biome restored). Note: the biome info command is `/biomeinfo` (one slash); `//biomeinfo` is not a command |
+| G3 | `//regen 12345` | OK, seed refused (message reworded for Folia since) |
+| G4 | 10,50,100 → 25,80,105 (crosses a chunk border, structure start nearby), `//set stone`, `//regen` | **Bug:** `IllegalStateException: AsyncStructureSpawnEvent may only be triggered asynchronously` from `ChunkGenerator.tryGenerateStructure` ← `createStructures` on the region thread; "Please report this error"; area unchanged, `//undo` exact. **Fixed** in "Fix //regen crash on structure starts" |
+| G6 | `//undo` / `//redo` after G1 | OK, exactly 3100 stone again |
+| G7 | selection in the other player's region | OK, `selection-not-accessible` |
+| G8 | 3×3 chunks −8,40,80 → 39,100,127 | **Same bug as G4** (from `regenerateDetached`); fixed, timing still to measure |
+| G10 | same area 10× | OK, 10 × "Régió újragenerálva.", no `worldeditregen*` world in `Bukkit.getWorlds()`, no errors/watchdog messages |
+
+### Retest after the fix
+
+- **G4:** same selection (10,50,100 → 25,80,105), `//set stone`, `//regen` → terrain back on both sides of x = 15/16,
+  no "Please report this error", no ERROR/`Thread failed main thread check` in the log; `//undo` → stone again.
+- **G8:** `//pos1 -8,40,80`, `//pos2 39,100,127` (3×3 chunks), `//set stone`, then time `//regen` (harness timestamps
+  around the command, or enable `FINE` logging for `com.sk89q.worldedit.bukkit.adapter.impl.v26_3.PaperweightAdapter`
+  to get "Generated N chunks for regen in X ms"); note `/tps` of the other player's region during the regen and whether
+  `FoliaWatchdogThread` prints "has not responded". Then `//undo`.
+- **G1 again:** compare tree blocks with the first run (expected closer to the original, not identical).
+

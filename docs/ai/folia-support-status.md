@@ -130,7 +130,10 @@ If the user's Folia `paperRef` drifts far from Paper build 40, see `upstream-syn
   Chosen over a temporary world via the Folia fork's runtime-world support because the edit runs on a region thread,
   `unloadWorld` isn't available and temporary levels would still fail chunk-thread checks. Limits (region thread waits,
   no seed, features rooted outside the selection, no entities) and retest scenarios: [`regen-on-folia.md`](regen-on-folia.md).
-  Awaiting live retest.
+  Live test 2026-10-15: small regen, `-b`, seed refusal, `//undo`/`//redo`, foreign-region refusal and 10 repeated
+  regens passed; areas with structure starts crashed (`AsyncStructureSpawnEvent` on the region thread) — fixed by
+  running structure starts on the background executor; trees now get a one-chunk feature margin. Details and the
+  G4/G8 retest: [`regen-on-folia.md`](regen-on-folia.md) §7.
 - **Effort:** M (done).
 
 ### P2 — performance, robustness
