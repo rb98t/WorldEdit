@@ -3,6 +3,13 @@
 How this fork (`rb98t/worldedit`) tracks EngineHub upstream and how to support a new
 Minecraft / Paper / Folia version before upstream does. Read [`../../AGENTS.md`](../../AGENTS.md) first.
 
+Remotes: `origin` = public GitHub fork `rb98t/worldedit` (default branch `fork/7.4.x`), `upstream` = EngineHub,
+`private-archive` = private backup of the history from before the fork went public (read-only for routine work).
+The fork is public: commit only with the noreply identity (`20648448+rb98t@users.noreply.github.com`) and never
+add secrets, personal data or machine-specific paths. On 2026-10-15 `fork/7.4.x` was rewritten once (author/committer
+e-mail only, identical trees; old head kept as local ref `backup/fork-7.4.x-before-email-rewrite`); local branches
+created before that, e.g. `fork/folia-regen-detached`, must be rebased onto the new `fork/7.4.x` before use.
+
 ## 1. Branch model
 
 ```
@@ -37,9 +44,9 @@ fork/7.4.x     ─────────────●─[Fork]─[Fork]─M�
 ## 2. Pulling upstream changes (regular sync checklist)
 
 Run this whenever upstream has new commits (`git log --oneline version/7.4.x..upstream/version/7.4.x` is non-empty).
-Pushing both branches to `origin` (the private fork) is part of the routine once the user has asked for a sync.
+Pushing both branches to `origin` (the public fork) is part of the routine once the user has asked for a sync.
 
-1. **Clean start:** `git status` must be clean; note the current heads
+1. **Clean start:** `git status` must be clean, `git config user.email` must be the noreply address; note the current heads
    (`git rev-parse version/7.4.x fork/7.4.x upstream/version/7.4.x`).
 2. **Fetch and fast-forward the mirror:**
    ```powershell
@@ -75,7 +82,7 @@ Pushing both branches to `origin` (the private fork) is part of the routine once
 7. **Side branches** (e.g. `fork/folia-regen-detached`): merge `version/7.4.x` into them only if it is conflict-free;
    otherwise leave them and note it.
 8. **Smoke test on Folia:** the session that runs the Folia test server (the Folia repo's harness, see
-   `C:\Projects\Folia\AGENTS.md`) swaps in the new `-dist` jar and runs the regression scenarios from
+   `../Folia/AGENTS.md`) swaps in the new `-dist` jar and runs the regression scenarios from
    `folia-support-status.md` §5 (single-player basics, isolated far area, two-region `//stack 250 east`).
    WorldEdit sessions don't start/stop that server themselves.
 9. **Check for redundant fork commits:** compare
@@ -142,11 +149,11 @@ shows every file a version bump touches. For the Bukkit/Folia side only:
 ### 4.3 Folia ahead of Paper dev bundles
 
 Folia is a patch set on top of Paper, so the Paper dev bundle for the same MC version is normally binary
-compatible for the NMS that WorldEdit uses. The user's Folia (`C:\Projects\Folia`, `gradle.properties` → `mcVersion`,
+compatible for the NMS that WorldEdit uses. The Folia fork (`../Folia`, `gradle.properties` → `mcVersion`,
 `paperRef`) may be built from a Paper commit newer/older than the dev bundle WorldEdit pins:
 
 - Pick a dev bundle whose build is as close as possible to Folia's `paperRef`
-  (`git -C C:\Projects\Paper log --oneline -1 <paperRef>` shows the commit; Paper build numbers map to commits on
+  (`git -C ../Paper log --oneline -1 <paperRef>` shows the commit; Paper build numbers map to commits on
   the PaperMC downloads page).
 - If no Paper dev bundle exists yet, a local one can be produced from Folia (paperweight-patcher's
   `generateDevelopmentBundle` / publish-to-maven-local tasks) and referenced from `mavenLocal()` in the adapter —
@@ -164,10 +171,10 @@ leaving Fabric/NeoForge/Sponge on their current versions; if they block the buil
 
 ```powershell
 .\gradlew.bat :worldedit-bukkit:build
-Copy-Item worldedit-bukkit\build\libs\worldedit-bukkit-*-dist.jar C:\Projects\Folia\run\plugins\ -Force
+Copy-Item worldedit-bukkit\build\libs\worldedit-bukkit-*-dist.jar ..\Folia\run\plugins\ -Force
 ```
 
-Then start `C:\Projects\Folia\run\folia.jar` (build it with `createPaperclipJar` per `C:\Projects\Folia\AGENTS.md`
+Then start `../Folia/run/folia.jar` (build it with `createPaperclipJar` per `../Folia/AGENTS.md`
 if it is stale — that repo is a read-only reference for WorldEdit tasks, so only build/run it, don't edit it).
 
 Checklist (console + one player):

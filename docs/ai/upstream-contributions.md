@@ -1,7 +1,8 @@
 # Upstream contribution candidates (EngineHub/WorldEdit)
 
-Candidates from the fork that could be offered upstream as small PRs. **Nothing has been submitted.** Creating a GitHub
-fork link, issues or PRs on EngineHub needs the user's explicit OK each time.
+Candidates from the fork that could be offered upstream as small PRs. **Nothing has been submitted.** This repository is a
+public GitHub fork of EngineHub/WorldEdit, so PRs can be opened directly from its branches — but opening issues or
+PRs on EngineHub needs the user's explicit OK each time.
 
 ## 1. EngineHub's rules (checked 2026-10-15)
 
@@ -79,4 +80,6 @@ Not for upstream: `AGENTS.md`, `CLAUDE.md`, `docs/ai/*` (fork tooling); the park
 2. Cherry-pick or re-implement the change **without** fork-only bits (`[Fork]` titles, docs/ai, unrelated fork commits).
 3. `.\gradlew.bat build` must pass (CI runs Linux + Windows; the NeoForge failure must be gone upstream or unrelated).
 4. Squash to one commit with an upstream-style title (`[Bukkit] Clip neighbour updates at Folia region borders`).
-5. The user pushes to their GitHub fork and opens the PR (with the AI-assistance note); agents only prepare the branch.
+5. With the user's explicit OK: push the branch to `origin` (the public fork) and open the PR against
+   `EngineHub/WorldEdit` (`gh pr create --repo EngineHub/WorldEdit --base version/7.4.x --head rb98t:<branch>`), with
+   the AI-assistance note. Commits must use the noreply identity. Without that OK, agents only prepare the branch locally.

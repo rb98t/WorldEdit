@@ -1,7 +1,7 @@
 # Folia 26.3 support status
 
 Audit of WorldEdit `7.4.6-SNAPSHOT` (fork base = `upstream/version/7.4.x` @ `a642cf0af`) against the user's
-Folia 26.3 (`C:\Projects\Folia`, branch `ver/26.3.x`, `paperRef=cc7ee9ae…`). Static code review only, no runtime
+Folia 26.3 (sibling checkout `../Folia`, branch `ver/26.3.x`, `paperRef=cc7ee9ae…`). Static code review only, no runtime
 testing at first; live results are in §5. Items still marked **(unverified)** need a smoke test on the local Folia server.
 
 Effort scale: **S** ≤ ½ day · **M** 1–3 days · **L** ~1 week · **XL** multi-week / architectural.
@@ -247,7 +247,7 @@ from Crowdin upstream), and some existing Hungarian strings are mixed-language (
 
 ### 5.2 Two-region retest (2026-10-14)
 
-Same jar (21:38). Two players: rb98t near 0,0 and Uzoma at 2000,0 (`/tps` showed 2 regions).
+Same jar (21:38). Two players: player A near 0,0 and player B at 2000,0 (`/tps` showed 2 regions).
 
 | Result | Scenario |
 | :--- | :--- |

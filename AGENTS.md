@@ -16,17 +16,25 @@ Longer material lives in [`docs/ai/`](docs/ai/).
 
 ## 1. Repositories and branches
 
-- **This repo** (`C:\Projects\worldedit`)
-  - `origin` = private fork `https://github.com/rb98t/worldedit.git`
+- **This repo** — a **public** GitHub fork of EngineHub/WorldEdit.
+  - `origin` = `https://github.com/rb98t/worldedit` (public fork; default branch `fork/7.4.x`)
   - `upstream` = `https://github.com/enginehub/worldedit` (read-only for us; never push there)
+  - `private-archive` = `https://github.com/rb98t/worldedit-private-archive` (private backup of the pre-public
+    history; don't push new work there)
   - `version/7.4.x` — **pure mirror** of `upstream/version/7.4.x`. Do not commit fork work here.
   - `fork/7.4.x` — the fork's working branch (upstream + fork commits). Feature branches start from it.
   - See [`docs/ai/upstream-sync.md`](docs/ai/upstream-sync.md) for the full model.
-- **Read-only references** — never modify, branch, or commit in these from a WorldEdit task:
-  - `C:\Projects\Folia` — the user's Folia fork (branch `ver/26.3.x`, MC 26.3). Has its own `AGENTS.md`.
-    A runnable test server lives in `C:\Projects\Folia\run` (`folia.jar`, git-ignored).
-  - `C:\Projects\Paper` — clone of PaperMC/Paper.
-- **Never push** (`git push`, PRs, releases) without the user's explicit OK in the current conversation.
+- **Everything in this repo is public.** No secrets, tokens, personal data or e-mail addresses, server addresses, or
+  machine-specific details beyond what a contributor needs. Refer to other checkouts as sibling directories
+  (`../Folia`), not absolute paths.
+- **Commit identity:** `user.name=rb98t`, `user.email=20648448+rb98t@users.noreply.github.com` (repo-local git
+  config). Never commit with a personal e-mail address; check `git config user.email` before the first commit.
+- **Sibling checkouts used as read-only references** — never modify, branch, or commit in these from a WorldEdit task:
+  - `../Folia` — rb98t's Folia fork (branch `ver/26.3.x`, MC 26.3). Has its own `AGENTS.md`.
+    A runnable test server lives in `../Folia/run` (`folia.jar`, git-ignored).
+  - `../Paper` — clone of PaperMC/Paper.
+- **Never push** (`git push`, PRs, releases) without the user's explicit OK in the current conversation. Pull requests
+  to EngineHub can be opened directly from branches of this fork — still only with that explicit OK.
 
 ## 2. Project / module map
 
@@ -132,8 +140,9 @@ chunk, block or entity state must run on the thread that owns that state, otherw
 ## 6. Testing on a local Folia server
 
 1. `.\gradlew.bat :worldedit-bukkit:build`
-2. Copy `worldedit-bukkit\build\libs\worldedit-bukkit-*-dist.jar` to `C:\Projects\Folia\run\plugins\`
-   (the `run` folder is git-ignored scratch space; build `folia.jar` there per `C:\Projects\Folia\AGENTS.md` if missing).
+2. Copy `worldedit-bukkit\build\libs\worldedit-bukkit-*-dist.jar` to `../Folia/run/plugins/`
+   (the `run` folder is git-ignored scratch space; build `folia.jar` there per `../Folia/AGENTS.md` if missing).
+   If another session runs that test server, let it swap the jar instead.
 3. Start the server (see the Folia AGENTS.md smoke-test script) and check the log for
    `Using com.sk89q.worldedit.bukkit.adapter.impl.v26_3.PaperweightAdapter as the Bukkit adapter` and no stack traces.
 4. Exercise the changed feature in-game or from the console; then `stop` the server cleanly.
