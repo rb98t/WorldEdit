@@ -259,6 +259,20 @@ public interface BukkitImplAdapter {
     }
 
     /**
+     * Regenerate a region without creating a temporary world, generating fresh chunks detached from the world.
+     * This is used where temporary worlds can't be created, such as on Folia.
+     *
+     * @param world the world to regen in
+     * @param region the region to regen
+     * @param extent the extent to use for setting blocks
+     * @param options the regeneration options
+     * @return true on success, false on failure
+     */
+    default boolean regenerateDetached(World world, Region region, Extent extent, RegenOptions options) {
+        throw new UnsupportedOperationException("This adapter does not support detached regeneration");
+    }
+
+    /**
      * Clears the contents of a Clearable block.
      *
      * @param world The world

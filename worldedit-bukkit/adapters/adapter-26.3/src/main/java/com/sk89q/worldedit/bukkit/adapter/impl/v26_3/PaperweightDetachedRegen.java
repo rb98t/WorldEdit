@@ -1,0 +1,203 @@
+/*
+ * WorldEdit, a Minecraft world manipulation toolkit
+ * Copyright (C) sk89q <http://www.sk89q.com>
+ * Copyright (C) WorldEdit team and contributors
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+package com.sk89q.worldedit.bukkit.adapter.impl.v26_3;
+
+import com.sk89q.worldedit.math.BlockVector3;
+import com.sk89q.worldedit.regions.Region;
+import net.minecraft.server.level.FullChunkStatus;
+import net.minecraft.server.level.GenerationChunkHolder;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.StaticCache2D;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.chunk.ChunkAccess;
+import net.minecraft.world.level.chunk.ChunkGenerator;
+import net.minecraft.world.level.chunk.ProtoChunk;
+import net.minecraft.world.level.chunk.UpgradeData;
+import net.minecraft.world.level.chunk.status.ChunkPyramid;
+import net.minecraft.world.level.chunk.status.ChunkStatus;
+import net.minecraft.world.level.chunk.status.ChunkStep;
+import net.minecraft.world.level.chunk.status.WorldGenContext;
+
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import javax.annotation.Nullable;
+
+/**
+ * Generates fresh chunks for a region without creating a temporary world.
+ *
+ * <p>The vanilla generation steps up to {@link ChunkStatus#FEATURES} are run on {@link ProtoChunk}s kept in a private
+ * map, using the real level's generator, random state and structure settings. Nothing is registered with the level's
+ * chunk system, so this works where temporary worlds can't be created (Folia). Light, spawning and the conversion to
+ * full chunks are skipped; the caller copies blocks, block entities and biomes into the world through an extent.</p>
+ */
+final class PaperweightDetachedRegen {
+
+    private static final List<ChunkStatus> STEPS = List.of(
+        ChunkStatus.STRUCTURE_STARTS,
+        ChunkStatus.STRUCTURE_REFERENCES,
+        ChunkStatus.BIOMES,
+        ChunkStatus.TERRAIN,
+        ChunkStatus.FEATURES
+    );
+
+    private final ServerLevel level;
+    private final ChunkGenerator generator;
+    private final WorldGenContext context;
+    private final Map<ChunkPos, DetachedHolder> holders = new HashMap<>();
+
+    PaperweightDetachedRegen(ServerLevel level) {
+        this.level = level;
+        this.generator = level.getChunkSource().getGenerator();
+        this.context = new WorldGenContext(
+            level,
+            generator,
+            level.getStructureTemplateManager(),
+            level.getChunkSource().getLightEngine(),
+            Runnable::run,
+            _ -> {
+            }
+        );
+    }
+
+    /**
+     * Generate every chunk the region touches up to {@link ChunkStatus#FEATURES}.
+     *
+     * @param region the region
+     * @return the generated chunks, by position
+     */
+    Map<ChunkPos, ChunkAccess> generate(Region region) {
+        BlockVector3 min = region.getMinimumPoint();
+        BlockVector3 max = region.getMaximumPoint();
+        int minChunkX = min.x() >> 4;
+        int minChunkZ = min.z() >> 4;
+        int maxChunkX = max.x() >> 4;
+        int maxChunkZ = max.z() >> 4;
+
+        ChunkStep featuresStep = ChunkPyramid.GENERATION_PYRAMID.getStepTo(ChunkStatus.FEATURES);
+        for (ChunkStatus status : STEPS) {
+            // Neighbours of the target chunks need earlier statuses, as far out as the vanilla pyramid requires
+            int radius = featuresStep.getAccumulatedRadiusOf(status);
+            ChunkStep step = ChunkPyramid.GENERATION_PYRAMID.getStepTo(status);
+            for (int chunkX = minChunkX - radius; chunkX <= maxChunkX + radius; chunkX++) {
+                for (int chunkZ = minChunkZ - radius; chunkZ <= maxChunkZ + radius; chunkZ++) {
+                    generateStep(step, chunkX, chunkZ);
+                }
+            }
+        }
+
+        Map<ChunkPos, ChunkAccess> chunks = new HashMap<>();
+        for (int chunkX = minChunkX; chunkX <= maxChunkX; chunkX++) {
+            for (int chunkZ = minChunkZ; chunkZ <= maxChunkZ; chunkZ++) {
+                ChunkPos pos = new ChunkPos(chunkX, chunkZ);
+                chunks.put(pos, holder(chunkX, chunkZ).chunk);
+            }
+        }
+        return chunks;
+    }
+
+    private void generateStep(ChunkStep step, int chunkX, int chunkZ) {
+        DetachedHolder holder = holder(chunkX, chunkZ);
+        if (holder.chunk.getPersistedStatus().isOrAfter(step.targetStatus())) {
+            return;
+        }
+        if (step.targetStatus() == ChunkStatus.STRUCTURE_STARTS) {
+            // Same as the vanilla task, minus registering the starts with the real level's structure check
+            if (level.worldGenSettings.options().generateStructures()) {
+                generator.createStructures(
+                    level.registryAccess(),
+                    level.getChunkSource().getGeneratorState(),
+                    level.structureManager(),
+                    holder.chunk,
+                    level.getStructureTemplateManager(),
+                    level.dimension()
+                );
+            }
+            holder.chunk.setPersistedStatus(ChunkStatus.STRUCTURE_STARTS);
+            return;
+        }
+        int radius = step.directDependencies().getRadius();
+        StaticCache2D<GenerationChunkHolder> cache = StaticCache2D.create(chunkX, chunkZ, radius, this::holder);
+        CompletableFuture<ChunkAccess> result = step.apply(context, cache, holder.chunk);
+        ChunkAccess generated = result.join();
+        if (generated instanceof ProtoChunk protoChunk && protoChunk != holder.chunk) {
+            holder.chunk = protoChunk;
+        }
+    }
+
+    private DetachedHolder holder(int chunkX, int chunkZ) {
+        return holders.computeIfAbsent(new ChunkPos(chunkX, chunkZ), pos -> new DetachedHolder(
+            pos, new ProtoChunk(pos, UpgradeData.EMPTY, level, level.palettedContainerFactory(), null)
+        ));
+    }
+
+    /**
+     * A chunk holder that only hands out its private proto-chunk to {@link net.minecraft.server.level.WorldGenRegion}.
+     */
+    private static final class DetachedHolder extends GenerationChunkHolder {
+
+        private ProtoChunk chunk;
+
+        private DetachedHolder(ChunkPos pos, ProtoChunk chunk) {
+            super(pos);
+            this.chunk = chunk;
+        }
+
+        @Override
+        protected void addSaveDependency(CompletableFuture<?> sync) {
+        }
+
+        @Override
+        public int getTicketLevel() {
+            return 0;
+        }
+
+        @Override
+        public int getQueueLevel() {
+            return 0;
+        }
+
+        @Override
+        public @Nullable ChunkAccess getChunkIfPresentUnchecked(ChunkStatus status) {
+            return chunk;
+        }
+
+        @Override
+        public @Nullable ChunkAccess getChunkIfPresent(ChunkStatus status) {
+            return chunk.getPersistedStatus().isOrAfter(status) ? chunk : null;
+        }
+
+        @Override
+        public @Nullable ChunkAccess getLatestChunk() {
+            return chunk;
+        }
+
+        @Override
+        public @Nullable ChunkStatus getPersistedStatus() {
+            return chunk.getPersistedStatus();
+        }
+
+        @Override
+        public FullChunkStatus getFullStatus() {
+            return FullChunkStatus.INACCESSIBLE;
+        }
+    }
+}

@@ -77,6 +77,7 @@ import net.minecraft.SharedConstants;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.HolderSet;
+import net.minecraft.core.QuartPos;
 import net.minecraft.core.Registry;
 import net.minecraft.core.SectionPos;
 import net.minecraft.core.component.DataComponentPatch;
@@ -808,6 +809,42 @@ public final class PaperweightAdapter implements BukkitImplAdapter {
             doRegen(bukkitWorld, region, extent, options);
         } catch (Exception e) {
             throw new IllegalStateException("Regen failed.", e);
+        }
+
+        return true;
+    }
+
+    @Override
+    public boolean regenerateDetached(World bukkitWorld, Region region, Extent extent, RegenOptions options) {
+        if (options.getSeed().isPresent()) {
+            throw new UnsupportedOperationException("26.1+ worldgen does not support overriding the seed for regen");
+        }
+
+        ServerLevel level = ((CraftWorld) bukkitWorld).getHandle();
+        Map<ChunkPos, ChunkAccess> chunks = new PaperweightDetachedRegen(level).generate(region);
+        try {
+            for (BlockVector3 vec : region) {
+                BlockPos pos = new BlockPos(vec.x(), vec.y(), vec.z());
+                ChunkAccess chunk = chunks.get(ChunkPos.containing(pos));
+                int internalId = Block.getId(chunk.getBlockState(pos));
+                BlockStateHolder<?> state = Objects.requireNonNull(BlockStateIdAccess.getBlockStateById(internalId));
+                net.minecraft.nbt.CompoundTag tag = chunk.getBlockEntityNbtForSaving(pos, level.registryAccess());
+                if (tag != null) {
+                    state = state.toBaseBlock(LazyReference.from(() -> (LinCompoundTag) toNative(tag)));
+                }
+                extent.setBlock(vec, state.toBaseBlock());
+                if (options.shouldRegenBiomes()) {
+                    Biome biome = chunk.getNoiseBiome(
+                        QuartPos.fromBlock(vec.x()), QuartPos.fromBlock(vec.y()), QuartPos.fromBlock(vec.z())
+                    ).value();
+                    BiomeType adaptedBiome = adapt(level, biome);
+                    if (adaptedBiome != null) {
+                        extent.setBiome(vec, adaptedBiome);
+                    }
+                }
+            }
+        } catch (WorldEditException e) {
+            throw new RuntimeException(e);
         }
 
         return true;

@@ -200,15 +200,25 @@ public class BukkitWorld extends AbstractWorld {
 
     @Override
     public boolean regenerate(Region region, Extent extent, RegenOptions options) {
+        BukkitImplAdapter adapter = WorldEditPlugin.getInstance().getBukkitImplAdapter();
         if (WorldEditPlugin.getInstance().isFolia()) {
-            throw new RuntimeException(new RegionOperationException(TranslatableComponent.of("worldedit.bukkit.unsupported-on-folia")));
+            // Folia can't create the temporary world used below, so generate the chunks detached from any world
+            if (adapter == null) {
+                throw new RuntimeException(new RegionOperationException(TranslatableComponent.of("worldedit.bukkit.unsupported-on-folia")));
+            }
+            try {
+                return adapter.regenerateDetached(getWorld(), region, extent, options);
+            } catch (UnsupportedOperationException e) {
+                RegionOperationException unsupported = new RegionOperationException(TranslatableComponent.of("worldedit.bukkit.unsupported-on-folia"));
+                unsupported.initCause(e);
+                throw new RuntimeException(unsupported);
+            }
         }
         // The 26.1+ adapters regenerate using Paper-only internals
         if (!PaperLib.isPaper() && WorldEditPlugin.getInstance().getInternalPlatform().getDataVersion() >= Constants.DATA_VERSION_MC_26_1) {
             throw new RuntimeException(new RegionOperationException(TranslatableComponent.of("worldedit.bukkit.unsupported-on-non-paper")));
         }
 
-        BukkitImplAdapter adapter = WorldEditPlugin.getInstance().getBukkitImplAdapter();
         try {
             if (adapter != null) {
                 return adapter.regenerate(getWorld(), region, extent, options);
