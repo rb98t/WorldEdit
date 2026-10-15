@@ -19,11 +19,13 @@
 
 package com.sk89q.worldedit.bukkit;
 
+import com.google.common.base.Throwables;
 import com.google.common.collect.ImmutableSet;
 import com.google.common.collect.Sets;
 import com.sk89q.worldedit.EditSession;
 import com.sk89q.worldedit.MaxChangedBlocksException;
 import com.sk89q.worldedit.WorldEdit;
+import com.sk89q.worldedit.WorldEditException;
 import com.sk89q.worldedit.blocks.BaseItem;
 import com.sk89q.worldedit.blocks.BaseItemStack;
 import com.sk89q.worldedit.bukkit.adapter.BukkitImplAdapter;
@@ -218,6 +220,15 @@ public class BukkitWorld extends AbstractWorld {
                 RegionOperationException unsupported = new RegionOperationException(TranslatableComponent.of("worldedit.bukkit.unsupported-on-folia"));
                 unsupported.initCause(e);
                 throw new RuntimeException(unsupported);
+            } catch (RuntimeException e) {
+                if (Throwables.getCausalChain(e).stream().anyMatch(WorldEditException.class::isInstance)) {
+                    // Already a user-facing error, e.g. from the Folia region guards
+                    throw e;
+                }
+                LOGGER.warn("Regeneration on Folia failed.", e);
+                RegionOperationException failed = new RegionOperationException(TranslatableComponent.of("worldedit.bukkit.folia.regen-failed"));
+                failed.initCause(e);
+                throw new RuntimeException(failed);
             }
         }
         // The 26.1+ adapters regenerate using Paper-only internals

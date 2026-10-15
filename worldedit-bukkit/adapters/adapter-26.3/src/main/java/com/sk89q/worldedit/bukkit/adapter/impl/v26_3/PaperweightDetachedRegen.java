@@ -25,6 +25,7 @@ import net.minecraft.server.level.FullChunkStatus;
 import net.minecraft.server.level.GenerationChunkHolder;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.StaticCache2D;
+import net.minecraft.util.Util;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.ChunkGenerator;
@@ -94,13 +95,17 @@ final class PaperweightDetachedRegen {
         int maxChunkZ = max.z() >> 4;
 
         ChunkStep featuresStep = ChunkPyramid.GENERATION_PYRAMID.getStepTo(ChunkStatus.FEATURES);
+        // Features of a chunk also write into its neighbours (trees, ores, structure pieces), so the selection's
+        // neighbours get features too; otherwise decorations rooted next to the selection would be missing in it
+        int featureMargin = featuresStep.blockStateWriteRadius();
         for (ChunkStatus status : STEPS) {
             // Neighbours of the target chunks need earlier statuses, as far out as the vanilla pyramid requires
-            int radius = featuresStep.getAccumulatedRadiusOf(status);
+            int radius = featuresStep.getAccumulatedRadiusOf(status) + featureMargin;
             ChunkStep step = ChunkPyramid.GENERATION_PYRAMID.getStepTo(status);
             // Features write into neighbouring chunks, so they must run one chunk at a time. The other steps only
-            // write their own chunk; the generator runs biome and terrain work on its background executor, so
-            // starting all chunks first and waiting afterwards generates them in parallel.
+            // write their own chunk and run on the background executor (structure starts are submitted there
+            // below, the generator does it itself for biomes and terrain), so starting all chunks first and waiting
+            // afterwards generates them in parallel.
             boolean parallel = status != ChunkStatus.FEATURES;
             List<PendingStep> pending = new ArrayList<>();
             for (int chunkX = minChunkX - radius; chunkX <= maxChunkX + radius; chunkX++) {
@@ -138,19 +143,23 @@ final class PaperweightDetachedRegen {
             return null;
         }
         if (step.targetStatus() == ChunkStatus.STRUCTURE_STARTS) {
-            // Same as the vanilla task, minus registering the starts with the real level's structure check
-            if (level.worldGenSettings.options().generateStructures()) {
-                generator.createStructures(
-                    level.registryAccess(),
-                    level.getChunkSource().getGeneratorState(),
-                    level.structureManager(),
-                    holder.chunk,
-                    level.getStructureTemplateManager(),
-                    level.dimension()
-                );
-            }
-            holder.chunk.setPersistedStatus(ChunkStatus.STRUCTURE_STARTS);
-            return null;
+            // Same as the vanilla task, minus registering the starts with the real level's structure check. It must
+            // not run on a tick thread: Paper fires the async-only AsyncStructureSpawnEvent while creating structures.
+            ProtoChunk chunk = holder.chunk;
+            return new PendingStep(holder, CompletableFuture.supplyAsync(() -> {
+                if (level.worldGenSettings.options().generateStructures()) {
+                    generator.createStructures(
+                        level.registryAccess(),
+                        level.getChunkSource().getGeneratorState(),
+                        level.structureManager(),
+                        chunk,
+                        level.getStructureTemplateManager(),
+                        level.dimension()
+                    );
+                }
+                chunk.setPersistedStatus(ChunkStatus.STRUCTURE_STARTS);
+                return chunk;
+            }, Util.backgroundExecutor()));
         }
         int radius = step.directDependencies().getRadius();
         StaticCache2D<GenerationChunkHolder> cache = StaticCache2D.create(chunkX, chunkZ, radius, this::holder);
