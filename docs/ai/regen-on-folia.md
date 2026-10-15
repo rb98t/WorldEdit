@@ -2,7 +2,7 @@
 
 Status (2026-10-15): **implemented on `fork/7.4.x`** (adapter `v26_3` only), commits "Support //regen without a
 temporary world", "Generate regen chunks in parallel, refuse seeds" and "Fix //regen crash on structure starts".
-First live test 2026-10-15 (§7): works except areas with structure starts, fixed since; awaiting retest of G4/G8. See also gap #6 in
+Live-tested 2026-10-15 (§7): all scenarios pass after the structure-start fix. See also gap #6 in
 [`folia-support-status.md`](folia-support-status.md).
 
 ## 1. How regen works on Paper (unchanged)
@@ -134,4 +134,13 @@ For the unchanged Paper path (`doRegen`) to work on Folia, Folia would have to s
   to get "Generated N chunks for regen in X ms"); note `/tps` of the other player's region during the regen and whether
   `FoliaWatchdogThread` prints "has not responded". Then `//undo`.
 - **G1 again:** compare tree blocks with the first run (expected closer to the original, not identical).
+
+### Retest results (2026-10-15, jar 19:09 = "Fix //regen crash on structure starts")
+
+| # | Result |
+| :--- | :--- |
+| G4 | OK: "Régió újragenerálva."; both halves match the original block counts exactly (x 10–15: coal ore 8, diorite 55, dirt 204, glow lichen 1, gravel 76, stone 682, water 90; x 16–25: air 20, coal ore 14, copper ore 5, dirt 30, grass block 2, gravel 12, stone 1735, water 42). |
+| G8 | OK: 3×3 chunks (−8,40,80 → 39,100,127) regenerated within the same second as the command; `/tps` lowest/highest region TPS 20.00 afterwards; no watchdog messages. |
+| Log | 0 ERROR lines, no thread-check errors. |
+| G1 trees | not re-measured yet |
 

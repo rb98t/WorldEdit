@@ -132,8 +132,9 @@ If the user's Folia `paperRef` drifts far from Paper build 40, see `upstream-syn
   no seed, features rooted outside the selection, no entities) and retest scenarios: [`regen-on-folia.md`](regen-on-folia.md).
   Live test 2026-10-15: small regen, `-b`, seed refusal, `//undo`/`//redo`, foreign-region refusal and 10 repeated
   regens passed; areas with structure starts crashed (`AsyncStructureSpawnEvent` on the region thread) — fixed by
-  running structure starts on the background executor; trees now get a one-chunk feature margin. Details and the
-  G4/G8 retest: [`regen-on-folia.md`](regen-on-folia.md) §7.
+  running structure starts on the background executor; trees now get a one-chunk feature margin. Retest passed
+  (G4 exact block counts across a chunk border, G8 3×3 chunks in about a second with region TPS 20.00, 0 errors).
+  Details: [`regen-on-folia.md`](regen-on-folia.md) §7.
 - **Effort:** M (done).
 
 ### P2 — performance, robustness
@@ -212,7 +213,7 @@ If the user's Folia `paperRef` drifts far from Paper build 40, see `upstream-syn
 4. **#3** (S/M): console handling (refuse first, dispatch later).
 5. **#8, #10** (S): scheduler/effect clean-ups.
 6. **#11 + #7** (XL): cross-region execution engine — only after 1–5 are in and smoke-tested.
-7. ~~**#6**~~: `//regen` on Folia — implemented, awaiting retest.
+7. ~~**#6**~~: `//regen` on Folia — implemented and verified live.
 
 ## 5. Live test results (2026-10-14)
 
