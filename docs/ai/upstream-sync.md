@@ -3,32 +3,28 @@
 How this fork (`rb98t/worldedit`) tracks EngineHub upstream and how to support a new
 Minecraft / Paper / Folia version before upstream does. Read [`../../AGENTS.md`](../../AGENTS.md) first.
 
-Remotes: `origin` = public GitHub fork `rb98t/worldedit` (default branch `fork/7.4.x`), `upstream` = EngineHub,
-`private-archive` = private backup of the history from before the fork went public (read-only for routine work).
-The fork is public: commit only with the noreply identity (`20648448+rb98t@users.noreply.github.com`) and never
-add secrets, personal data or machine-specific paths. On 2026-10-15 `fork/7.4.x` was rewritten once (author/committer
-e-mail only, identical trees; old head kept as local ref `backup/fork-7.4.x-before-email-rewrite`); local branches
-created before that, e.g. `fork/folia-regen-detached`, must be rebased onto the new `fork/7.4.x` before use.
+Remotes: `origin` = private repository `rb98t/worldedit` (default branch `fork/7.4.x`), `upstream` = EngineHub.
+Commit only with the noreply identity (`20648448+rb98t@users.noreply.github.com`).
 
 ## 1. Branch model
 
 ```
-upstream/version/7.4.x ──●──●──●───────●──●        (EngineHub, read-only)
-                          \             \
-version/7.4.x  ───────────●─────────────●          (pure mirror, fast-forward only)
-                           \             \
-fork/7.4.x     ─────────────●─[Fork]─[Fork]─M─[Fork]   (fork work = upstream + small labelled commits)
-                                          ↑ merge of version/7.4.x
+upstream/version/7.4.x ──●──●──●──●──●                        (EngineHub, read-only)
+                                     │ fast-forward
+version/7.4.x          ──●──●──●──●──●                        (pure mirror)
+                                      \
+fork/7.4.x                             [Fork]─[Fork]─[Fork]    (rebased onto the mirror on every sync)
 ```
 
 - `version/7.4.x` is only ever **fast-forwarded** to `upstream/version/7.4.x`. Never commit on it.
-- `fork/7.4.x` is the long-lived working branch. All fork work lands here (directly or via short
-  feature branches like `fork/folia-region-warning`).
+- `fork/7.4.x` = `version/7.4.x` + a linear stack of small `[Fork]` commits. All fork work lands here (directly or via
+  short feature branches like `fork/folia-region-warning`, rebased onto `fork/7.4.x` before landing).
 - When upstream opens a new line (e.g. `version/7.5.x` or `master` becomes the release line), create
-  `fork/7.5.x` from it and **cherry-pick** the still-needed `[Fork]` commits (see §3) instead of merging
-  the whole old fork branch.
+  `fork/7.5.x` from it and rebase / cherry-pick the still-needed `[Fork]` commits onto it (see §3).
+- History before 2026-10-15 contains one "Merge upstream version/7.4.x into fork/7.4.x" commit from the earlier
+  merge-based routine; the first rebase linearises it away.
 
-### Commit hygiene that keeps merges cheap
+### Commit hygiene that keeps rebases cheap
 
 - Prefix every fork-only commit with `[Fork]` plus the platform tag upstream uses
   (`[Fork][Folia] …`, `[Fork][Bukkit] …`). `git log --oneline --grep '^\[Fork\]' version/7.4.x..fork/7.4.x`
@@ -44,10 +40,14 @@ fork/7.4.x     ─────────────●─[Fork]─[Fork]─M�
 ## 2. Pulling upstream changes (regular sync checklist)
 
 Run this whenever upstream has new commits (`git log --oneline version/7.4.x..upstream/version/7.4.x` is non-empty).
-Pushing both branches to `origin` (the public fork) is part of the routine once the user has asked for a sync.
+Pushing both branches to `origin` is part of the routine once the user has asked for a sync.
 
-1. **Clean start:** `git status` must be clean, `git config user.email` must be the noreply address; note the current heads
-   (`git rev-parse version/7.4.x fork/7.4.x upstream/version/7.4.x`).
+1. **Clean start:** `git status` must be clean, `git config user.email` must be the noreply address. Note the heads
+   and keep a safety ref:
+   ```powershell
+   git rev-parse version/7.4.x fork/7.4.x upstream/version/7.4.x
+   git branch -f backup/fork-7.4.x-before-sync fork/7.4.x      # local only, delete after a successful sync
+   ```
 2. **Fetch and fast-forward the mirror:**
    ```powershell
    git fetch upstream; git fetch origin
@@ -57,13 +57,15 @@ Pushing both branches to `origin` (the public fork) is part of the routine once 
    git push origin version/7.4.x
    ```
    `version/7.4.x` must equal `upstream/version/7.4.x` afterwards.
-3. **Merge into the fork branch:**
+3. **Rebase the fork branch onto the mirror:**
    ```powershell
    git switch fork/7.4.x
-   git merge --no-ff version/7.4.x -m "Merge upstream version/7.4.x into fork/7.4.x"
+   git log --oneline version/7.4.x..fork/7.4.x               # the fork stack that will be replayed
+   git rebase version/7.4.x
    ```
-   Put the upstream head hash (and release, if any) in the merge message body.
-4. **Resolve conflicts.** Hot spots, most likely first:
+   Fork commits whose changes upstream already contains become empty and are dropped by git automatically.
+4. **Resolve conflicts commit by commit** (`git status`, fix, `git add <files>`, `git rebase --continue`;
+   `git rebase --abort` returns to the starting point). Hot spots, most likely first:
    - `gradle.properties` (`version=` — the fork uses upstream's version as-is, no suffix; take upstream's value),
      `gradle/libs.versions.toml`, `worldedit-bukkit/adapters/adapter-*/build.gradle.kts` (`paperDevBundle`) — take upstream.
    - `worldedit-core/src/main/resources/lang/strings.json` — keep both sides' keys; fork keys are the
@@ -72,34 +74,46 @@ Pushing both branches to `origin` (the public fork) is part of the routine once 
      `getBlock`/`getFullBlock`/`getBiome`/`setBlock`/`applySideEffects`/`regenerate`), `WorldEditPlugin` (listener
      registration), `bukkit/folia/*` — re-apply the fork logic on top of upstream's new code.
    - A new adapter (`adapter-<new>`): check whether Folia-relevant behaviour (side effects, chunk access) changed.
+   Each replayed commit should still compile on its own; at least the last one must build (step 5).
 5. **Build and test:**
    ```powershell
    .\gradlew.bat :worldedit-bukkit:build :worldedit-core:test :worldedit-bukkit:adapters:adapter-26.3:checkstyleMain
    ```
    (Full `build` currently fails only in NeoForge, see `AGENTS.md`.) The `-dist` jar ends up in
    `worldedit-bukkit/build/libs/`.
-6. **Push the fork branch** (normal push, never force): `git push origin fork/7.4.x`.
-7. **Side branches** (e.g. `fork/folia-regen-detached`): merge `version/7.4.x` into them only if it is conflict-free;
-   otherwise leave them and note it.
+6. **Push the rewritten fork branch** — only with a lease, never a plain `--force`:
+   ```powershell
+   git push --force-with-lease=fork/7.4.x:<old origin/fork/7.4.x hash> origin fork/7.4.x
+   ```
+   (Use the hash noted in step 1, so the push fails if someone pushed to `origin` in between.)
+7. **Side branches** (e.g. the parked `fork/folia-regen-detached`): rebase them onto the new `fork/7.4.x` when they are
+   next needed (`git rebase --onto fork/7.4.x <old fork/7.4.x> <side-branch>`); leave unpublished ones local.
 8. **Smoke test on Folia:** the session that runs the Folia test server (the Folia repo's harness, see
    `../Folia/AGENTS.md`) swaps in the new `-dist` jar and runs the regression scenarios from
    `folia-support-status.md` §5 (single-player basics, isolated far area, two-region `//stack 250 east`).
    WorldEdit sessions don't start/stop that server themselves.
-9. **Check for redundant fork commits:** compare
-   `git log --oneline --grep '^\[Fork\]' version/7.4.x..fork/7.4.x` with the new upstream commits / `CHANGELOG.txt`;
-   revert fork commits that upstream made unnecessary (in a new commit, not by rewriting history).
-10. **Log it** in §6 below.
+9. **Drop fork commits upstream made unnecessary:** compare
+   `git log --oneline --grep '^\[Fork\]' version/7.4.x..fork/7.4.x` with the new upstream commits / `CHANGELOG.txt`.
+   Interactive rebase isn't available to agents; drop a commit with `git rebase --onto <commit>^ <commit> fork/7.4.x`
+   (then build and push as in steps 5–6).
+10. **Log it** in §6 below, then delete `backup/fork-7.4.x-before-sync`.
 
-### Merge vs. rebase
+### Rebase vs. merge
 
-**Merge** (`--no-ff`) is the default for `fork/7.4.x`:
-- the branch is pushed and is the base for other sessions/tools, so rewriting it (rebase + force push) would break
-  their checkouts and lose the record of which upstream commit was integrated when;
-- fork commits are small and labelled `[Fork]`, so conflicts stay local to a few files and are resolved once per merge;
-- `git log --first-parent fork/7.4.x` still shows a clean line of fork work + "Merge upstream" commits.
+**Rebase** is the default for `fork/7.4.x` (maintainer's choice, 2026-10-15):
+- the repository is private and has a single maintainer, so rewriting `fork/7.4.x` breaks nobody else's checkout;
+  agents in other sessions must `git fetch` and reset/rebase their local copies after a sync;
+- the fork stays a readable, linear stack of `[Fork]` commits on top of upstream — easy to review, to drop commits
+  upstream made redundant, and to move to a new upstream line;
+- fork commits are small and labelled, so replaying them is usually conflict-free or touches a few known files.
 
-**Rebase** is only for short-lived, unpushed feature branches (rebase them onto `fork/7.4.x`), and for moving to a
-new upstream line via cherry-pick (§3). Never force-push `fork/7.4.x` or `version/7.4.x`.
+**Merge** (`git merge --no-ff version/7.4.x`) is still the better tool when:
+- upstream jumps a long way with heavy refactors and many fork commits would conflict one by one (resolve once in a
+  merge, then linearise later when things are calm), or
+- someone else has started building on the pushed `fork/7.4.x` (a rewrite would break their work), or
+- the fork stack has grown long and old commits keep conflicting — consider squashing related `[Fork]` commits first.
+
+Never rewrite `version/7.4.x`; never force-push without `--force-with-lease`.
 
 ## 3. Moving the fork to a new upstream branch
 
@@ -191,6 +205,7 @@ Remove the WorldEdit jar from `run\plugins` afterwards if the Folia session need
 
 ## 6. Sync log
 
-| Date | Upstream `version/7.4.x` | Fork merge commit | Notes |
+| Date | Upstream `version/7.4.x` | Method | Notes |
 | :--- | :--- | :--- | :--- |
-| 2026-10-15 | `a642cf0af` → `687fbd50b` (Release 7.4.6, back to 7.4.7-SNAPSHOT; snapshot reading fix for 26.3 #3035; platform dependency bumps incl. Paper dev bundle 26.3.build.190-stable) | see `git log --merges --first-parent fork/7.4.x` | No conflicts. Mirror pushed. `:worldedit-bukkit:build`, `:worldedit-core:test`, adapter-26.3 checkstyle: OK (1m 43s, incl. new dev bundle). Jar: `worldedit-bukkit-7.4.7-SNAPSHOT-dist.jar`. Folia smoke test: by the Folia session. |
+| 2026-10-15 | `a642cf0af` → `687fbd50b` (Release 7.4.6, back to 7.4.7-SNAPSHOT; snapshot reading fix for 26.3 #3035; platform dependency bumps incl. Paper dev bundle 26.3.build.190-stable) | merge (old routine) | No conflicts. Mirror pushed. `:worldedit-bukkit:build`, `:worldedit-core:test`, adapter-26.3 checkstyle: OK (1m 43s, incl. new dev bundle). Jar: `worldedit-bukkit-7.4.7-SNAPSHOT-dist.jar`. Folia smoke test: by the Folia session. |
+| 2026-10-15 | — (no new upstream commits) | — | Routine switched to rebase + `--force-with-lease`; repository is private again. |

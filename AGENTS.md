@@ -16,25 +16,27 @@ Longer material lives in [`docs/ai/`](docs/ai/).
 
 ## 1. Repositories and branches
 
-- **This repo** — a **public** GitHub fork of EngineHub/WorldEdit.
-  - `origin` = `https://github.com/rb98t/worldedit` (public fork; default branch `fork/7.4.x`)
+- **This repo** — a **private** GitHub repository (not a GitHub fork), single maintainer.
+  - `origin` = `https://github.com/rb98t/worldedit` (private; default branch `fork/7.4.x`)
   - `upstream` = `https://github.com/enginehub/worldedit` (read-only for us; never push there)
-  - `private-archive` = `https://github.com/rb98t/worldedit-private-archive` (private backup of the pre-public
-    history; don't push new work there)
   - `version/7.4.x` — **pure mirror** of `upstream/version/7.4.x`. Do not commit fork work here.
-  - `fork/7.4.x` — the fork's working branch (upstream + fork commits). Feature branches start from it.
+  - `fork/7.4.x` — the fork's working branch: upstream + small `[Fork]` commits on top, **kept rebased** onto
+    `version/7.4.x` (it is force-pushed with `--force-with-lease` after each sync). Feature branches start from it.
   - See [`docs/ai/upstream-sync.md`](docs/ai/upstream-sync.md) for the full model.
-- **Everything in this repo is public.** No secrets, tokens, personal data or e-mail addresses, server addresses, or
-  machine-specific details beyond what a contributor needs. Refer to other checkouts as sibling directories
-  (`../Folia`), not absolute paths.
 - **Commit identity:** `user.name=rb98t`, `user.email=20648448+rb98t@users.noreply.github.com` (repo-local git
   config). Never commit with a personal e-mail address; check `git config user.email` before the first commit.
-- **Sibling checkouts used as read-only references** — never modify, branch, or commit in these from a WorldEdit task:
-  - `../Folia` — rb98t's Folia fork (branch `ver/26.3.x`, MC 26.3). Has its own `AGENTS.md`.
-    A runnable test server lives in `../Folia/run` (`folia.jar`, git-ignored).
-  - `../Paper` — clone of PaperMC/Paper.
-- **Never push** (`git push`, PRs, releases) without the user's explicit OK in the current conversation. Pull requests
-  to EngineHub can be opened directly from branches of this fork — still only with that explicit OK.
+- Keep secrets, tokens and personal data out of the repo even though it is private; refer to other checkouts as
+  sibling directories (`../Folia`, `../Paper`), not absolute paths.
+- Fork commit hashes change on every rebase: in docs, refer to fork commits by their `[Fork]` title, not by hash
+  (upstream hashes are stable and fine to cite).
+- **Sibling checkouts** — the maintainer's own forks, each with its own `AGENTS.md`; never modify, branch, or commit in
+  them from a WorldEdit task:
+  - `../Folia` — rb98t's private Folia fork (branch `ver/26.3.x`, MC 26.3). A runnable test server lives in
+    `../Folia/run` (`folia.jar`, git-ignored).
+  - `../Paper` — rb98t's private Paper fork (`upstream` = PaperMC/Paper, `main` mirror, `fork/main` work branch).
+- **Never push** (`git push`, releases) without the user's explicit OK in the current conversation. The regular sync
+  (see `upstream-sync.md`) includes pushing once the user has asked for it. No issues or PRs to EngineHub — see
+  [`docs/ai/upstream-contributions.md`](docs/ai/upstream-contributions.md).
 
 ## 2. Project / module map
 

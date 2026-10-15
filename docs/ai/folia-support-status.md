@@ -55,7 +55,7 @@ If the user's Folia `paperRef` drifts far from Paper build 40, see `upstream-syn
   with a clear message (config toggle `folia.allow-partial-edits`).
 - **Approach (long term):** see #11 (cross-region execution engine).
 - **Effort:** S (warning) · S–M (pre-flight check) · XL (real fix).
-- **Status (fork, `3d6267850` + `2dbe3cd66`, verified live 2026-10-14 except the skipped-writes message, §5.1):** skipped writes are counted and reported to the
+- **Status (fork, "Report skipped writes, guard reads outside region" + "Refuse selections the region can't access", verified live 2026-10-14 except the skipped-writes message, §5.1):** skipped writes are counted and reported to the
   actor after the edit (`worldedit.bukkit.folia.skipped-outside-region`, or a log warning without an actor). Commands
   that take the selection (`@Selection` — the region, clipboard and generation commands) are pre-checked through the
   new core `CommandSelectionEvent`: `FoliaRegionAccess.makeAccessible` loads the selection's chunks outwards from the
@@ -77,7 +77,7 @@ If the user's Folia `paperRef` drifts far from Paper build 40, see `upstream-syn
   `RegionOperationException` with a translated message ("…outside your current Folia region") instead of touching the
   world. Combine with the pre-flight check from #1 so most commands fail before doing anything.
 - **Effort:** S.
-- **Status (fork, `3d6267850`, verified live 2026-10-14, §5.1):** `BukkitWorld#getBlock`/`getFullBlock`/`getBiome` call
+- **Status (fork, "Report skipped writes, guard reads outside region", verified live 2026-10-14, §5.1):** `BukkitWorld#getBlock`/`getFullBlock`/`getBiome` call
   `FoliaRegionAccess.checkRead` first; on a Folia tick thread that doesn't own the chunk they throw a
   `RegionOperationException` (`worldedit.bukkit.folia.read-outside-region`, with the coordinates). Non-tick threads
   (async API users) are unchanged. Note the guard sits in the world, not an extent, because `EditSession#getBlock`
@@ -165,7 +165,7 @@ If the user's Folia `paperRef` drifts far from Paper build 40, see `upstream-syn
   `rawSetBlock`/`smartSetBlock` paths), skip `BEFORE_REORDER`; resolve the Bukkit `World` once; check by chunk with a
   last-chunk cache (`isOwnedByCurrentRegion(world, cx, cz)`).
 - **Effort:** S (natural to do together with #1/#2).
-- **Status (fork, `3d6267850`):** done — wraps only `BEFORE_HISTORY` and `BEFORE_CHANGE`, resolves the Bukkit world
+- **Status (fork, "Report skipped writes, guard reads outside region"):** done — wraps only `BEFORE_HISTORY` and `BEFORE_CHANGE`, resolves the Bukkit world
   once, caches the last chunk's ownership.
 
 #### 10. Async command callbacks touching player state
@@ -210,7 +210,7 @@ If the user's Folia `paperRef` drifts far from Paper build 40, see `upstream-syn
 
 ## 5. Live test results (2026-10-14)
 
-Folia 26.3 @ `dedcd62`, `worldedit-bukkit-7.4.6-SNAPSHOT-dist.jar` built from `7ae714e03` (no Folia fixes yet);
+Folia 26.3 @ `dedcd62`, `worldedit-bukkit-7.4.6-SNAPSHOT-dist.jar` built from "Add tool-agnostic AI development docs" (no Folia fixes yet);
 `v26_3.PaperweightAdapter` loaded without warnings. Commands were dispatched as a real creative player (at
 −46 91 −53, view distance 10) on the player's entity scheduler by a small test plugin; block results were counted on
 the owning region thread.
@@ -255,7 +255,7 @@ Same jar (21:38). Two players: player A near 0,0 and player B at 2000,0 (`/tps` 
 | OK | non-op player `//pos1`: permission denied |
 | OK | `//undo` after a partial `//stack`: undid exactly the written part, the original 30 blocks stayed |
 | OK | `skipped-outside-region` message: "5256 block changes were skipped…" after the `//stack` below |
-| **Bug, fixed in `f57705e0a`, verified 2026-10-15** | `//pos1 10,100,0`, `//pos2 19,100,2`, `//stack 250 east` → "2244 blocks changed", "5256 block changes were skipped…", then "Please report this error: [See console]": `IllegalStateException` "Cannot asynchronously load chunks" from `ServerChunkCache.syncLoad` ← `Level.getBlockState` ← `v26_3.PaperweightWorldNativeAccess.fireNeighborChanged` ← `notifyNeighbors` ← `WorldNativeAccess.markAndNotifyBlock` ← `applySideEffects` ← `BukkitWorld.applySideEffects` ← `SideEffectExtent` ← `EditSession.close`. The deferred neighbour updates of blocks written at the region border read neighbours in chunks the region doesn't own. |
+| **Bug, fixed in "Clip neighbour side effects at region border", verified 2026-10-15** | `//pos1 10,100,0`, `//pos2 19,100,2`, `//stack 250 east` → "2244 blocks changed", "5256 block changes were skipped…", then "Please report this error: [See console]": `IllegalStateException` "Cannot asynchronously load chunks" from `ServerChunkCache.syncLoad` ← `Level.getBlockState` ← `v26_3.PaperweightWorldNativeAccess.fireNeighborChanged` ← `notifyNeighbors` ← `WorldNativeAccess.markAndNotifyBlock` ← `applySideEffects` ← `BukkitWorld.applySideEffects` ← `SideEffectExtent` ← `EditSession.close`. The deferred neighbour updates of blocks written at the region border read neighbours in chunks the region doesn't own. |
 
 **Fix:** `BukkitWorld#setBlock` and `#applySideEffects` call `FoliaRegionAccess.clipSideEffects` first: when a
 changed block is within 2 blocks of a chunk the region doesn't own, the `NEIGHBORS` (neighbour notifications, shape

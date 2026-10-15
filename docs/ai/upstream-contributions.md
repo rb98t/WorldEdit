@@ -5,9 +5,8 @@
 > EngineHub issues or PRs unless the maintainer explicitly asks. Fork fixes are documented
 > in [folia-support-status.md](folia-support-status.md) instead.
 
-Candidates from the fork that could be offered upstream as small PRs. **Nothing has been submitted.** This repository is a
-public GitHub fork of EngineHub/WorldEdit, so PRs can be opened directly from its branches — but opening issues or
-PRs on EngineHub needs the user's explicit OK each time.
+Candidates from the fork that could be offered upstream as small PRs. **Nothing has been submitted.** This repository
+is private and not a GitHub fork; opening issues or PRs on EngineHub would need the user's explicit OK and a public fork.
 
 ## 1. EngineHub's rules (checked 2026-10-15)
 
@@ -32,12 +31,12 @@ From `CONTRIBUTING.md` / `README.md` (identical on `upstream/master` and `upstre
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | A | `//schem load` without extension fails (`SchematicConverter`) | not fixed yet | XS (~15 lines) | `version/7.4.x` | Low | Good. Plain bug fix; check for an existing issue first |
 | B | `//regen -b` passes block coords to quart-based `getNoiseBiome` (all adapters) | not fixed yet | XS per adapter | `version/7.4.x` | Low | Good once reproduced on Paper |
-| C | `FoliaExtentListener`: wrap only `BEFORE_HISTORY`/`BEFORE_CHANGE`, cache last chunk | part of `3d6267850` | XS | `version/7.4.x` | Low | Good (perf only, no behaviour change) |
-| D | Folia border side-effect clipping + thread-check safety net (crash fix) | `f57705e0a` | S (~110 lines) | `version/7.4.x` | Low–medium | Good: fixes a reproducible "Please report this error" crash |
-| E | Folia read guard (clean error instead of `IllegalStateException`) | part of `3d6267850` | S | `version/7.4.x` | Low–medium (throws on Folia tick threads reading other regions) | Good, maybe with discussion about API users |
-| F | Folia skipped-write reporting | part of `3d6267850` | S | `version/7.4.x` | Low | Probably good; maintainers may want different wording or a config toggle |
-| G | `CommandSelectionEvent` (core API) | `b32ab778b` | S (~125 lines) | `master` (new API) or together with H | Low (additive) | Uncertain on its own; easier to justify together with H |
-| H | Folia selection pre-check (loads the selection outwards from the region, refuses if unreachable) | `2dbe3cd66` (needs G) | M | `master` or `version/7.4.x` after discussion | Medium (loads chunks before the command; behaviour depends on Folia internals) | Needs discussion first |
+| C | `FoliaExtentListener`: wrap only `BEFORE_HISTORY`/`BEFORE_CHANGE`, cache last chunk | part of "Report skipped writes, guard reads outside region" | XS | `version/7.4.x` | Low | Good (perf only, no behaviour change) |
+| D | Folia border side-effect clipping + thread-check safety net (crash fix) | "Clip neighbour side effects at region border" | S (~110 lines) | `version/7.4.x` | Low–medium | Good: fixes a reproducible "Please report this error" crash |
+| E | Folia read guard (clean error instead of `IllegalStateException`) | part of "Report skipped writes, guard reads outside region" | S | `version/7.4.x` | Low–medium (throws on Folia tick threads reading other regions) | Good, maybe with discussion about API users |
+| F | Folia skipped-write reporting | part of "Report skipped writes, guard reads outside region" | S | `version/7.4.x` | Low | Probably good; maintainers may want different wording or a config toggle |
+| G | `CommandSelectionEvent` (core API) | "Post an event when a command resolves the selection" | S (~125 lines) | `master` (new API) or together with H | Low (additive) | Uncertain on its own; easier to justify together with H |
+| H | Folia selection pre-check (loads the selection outwards from the region, refuses if unreachable) | "Refuse selections the region can't access" (needs G) | M | `master` or `version/7.4.x` after discussion | Medium (loads chunks before the command; behaviour depends on Folia internals) | Needs discussion first |
 
 Not for upstream: `AGENTS.md`, `CLAUDE.md`, `docs/ai/*` (fork tooling); the parked regen prototype
 (`fork/folia-regen-detached`), since the plan is to solve that in Folia.
@@ -60,7 +59,7 @@ Not for upstream: `AGENTS.md`, `CLAUDE.md`, `docs/ai/*` (fork tooling); the park
   Reproduce on Paper before filing.
 
 ### C, E, F — `FoliaExtentListener` / `BukkitWorld` read guard
-- Split `3d6267850` into three PRs or three commits: C (stage filter + chunk cache), F (count + report skipped writes,
+- Split "Report skipped writes, guard reads outside region" into three PRs or three commits: C (stage filter + chunk cache), F (count + report skipped writes,
   one lang key), E (`FoliaRegionAccess.checkRead` in `BukkitWorld#getBlock/getFullBlock/getBiome`, one lang key).
 - Lang keys go into `strings.json` only (translations come from Crowdin).
 - **Test (Folia, from `folia-support-status.md` §5):** isolated far `//set` (message, nothing changed), far `//count`
@@ -85,6 +84,5 @@ Not for upstream: `AGENTS.md`, `CLAUDE.md`, `docs/ai/*` (fork tooling); the park
 2. Cherry-pick or re-implement the change **without** fork-only bits (`[Fork]` titles, docs/ai, unrelated fork commits).
 3. `.\gradlew.bat build` must pass (CI runs Linux + Windows; the NeoForge failure must be gone upstream or unrelated).
 4. Squash to one commit with an upstream-style title (`[Bukkit] Clip neighbour updates at Folia region borders`).
-5. With the user's explicit OK: push the branch to `origin` (the public fork) and open the PR against
-   `EngineHub/WorldEdit` (`gh pr create --repo EngineHub/WorldEdit --base version/7.4.x --head rb98t:<branch>`), with
-   the AI-assistance note. Commits must use the noreply identity. Without that OK, agents only prepare the branch locally.
+5. Only if the user explicitly asks: they publish the branch from a public fork and open the PR (with the
+   AI-assistance note); commits must use the noreply identity. Otherwise agents at most prepare the branch locally.
