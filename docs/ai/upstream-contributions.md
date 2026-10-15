@@ -1,5 +1,10 @@
 # Upstream contribution candidates (EngineHub/WorldEdit)
 
+> **Decision (2026-10-15):** the maintainer does not plan to contribute these changes to
+> EngineHub/WorldEdit. Keep this list for reference only; do not propose, prepare or open
+> EngineHub issues or PRs unless the maintainer explicitly asks. Fork fixes are documented
+> in [folia-support-status.md](folia-support-status.md) instead.
+
 Candidates from the fork that could be offered upstream as small PRs. **Nothing has been submitted.** This repository is a
 public GitHub fork of EngineHub/WorldEdit, so PRs can be opened directly from its branches — but opening issues or
 PRs on EngineHub needs the user's explicit OK each time.
