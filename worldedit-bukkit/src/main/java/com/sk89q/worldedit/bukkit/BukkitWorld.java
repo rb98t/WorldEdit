@@ -30,6 +30,7 @@ import com.sk89q.worldedit.blocks.BaseItem;
 import com.sk89q.worldedit.blocks.BaseItemStack;
 import com.sk89q.worldedit.bukkit.adapter.BukkitImplAdapter;
 import com.sk89q.worldedit.bukkit.adapter.UnsupportedVersionEditException;
+import com.sk89q.worldedit.bukkit.folia.FoliaEditOperation;
 import com.sk89q.worldedit.bukkit.folia.FoliaRegionAccess;
 import com.sk89q.worldedit.entity.BaseEntity;
 import com.sk89q.worldedit.extent.Extent;
@@ -197,6 +198,10 @@ public class BukkitWorld extends AbstractWorld {
 
     @Override
     public int getBlockLightLevel(BlockVector3 pt) {
+        FoliaEditOperation foliaOperation = FoliaEditOperation.current();
+        if (foliaOperation != null) {
+            return foliaOperation.callOnOwner(this, pt, () -> getBlockLightLevel(pt));
+        }
         return getWorld().getBlockAt(pt.x(), pt.y(), pt.z()).getLightLevel();
     }
 
@@ -211,7 +216,7 @@ public class BukkitWorld extends AbstractWorld {
             if (options.getSeed().isPresent()) {
                 throw new RuntimeException(new RegionOperationException(TranslatableComponent.of("worldedit.bukkit.folia.regen-seed-unsupported")));
             }
-            if (!FoliaRegionAccess.makeAccessible(getWorld(), region.getChunks())) {
+            if (FoliaEditOperation.current() == null && !FoliaRegionAccess.makeAccessible(getWorld(), region.getChunks())) {
                 throw new RuntimeException(new RegionOperationException(TranslatableComponent.of("worldedit.bukkit.folia.selection-not-accessible")));
             }
             try {
@@ -325,6 +330,11 @@ public class BukkitWorld extends AbstractWorld {
     @Deprecated
     @Override
     public boolean generateTree(TreeGenerator.TreeType type, EditSession editSession, BlockVector3 pt) {
+        FoliaEditOperation foliaOperation = FoliaEditOperation.current();
+        if (foliaOperation != null) {
+            BlockVector3 position = pt;
+            return foliaOperation.callOnOwner(this, position, () -> generateTree(type, editSession, position));
+        }
         World world = getWorld();
         TreeType bukkitType = toBukkitTreeType(type);
         if (bukkitType == TreeType.CHORUS_PLANT) {
@@ -352,6 +362,16 @@ public class BukkitWorld extends AbstractWorld {
 
     @Override
     public boolean generateTree(com.sk89q.worldedit.world.generation.TreeType type, EditSession editSession, BlockVector3 position) throws MaxChangedBlocksException {
+        FoliaEditOperation foliaOperation = FoliaEditOperation.current();
+        if (foliaOperation != null) {
+            return foliaOperation.callOnOwner(this, position, () -> {
+                try {
+                    return generateTree(type, editSession, position);
+                } catch (MaxChangedBlocksException e) {
+                    throw new RuntimeException(e);
+                }
+            });
+        }
         Boolean customResult = WorldEditTreeGeneration.handleWorldEditTrees(this, type, editSession, position);
         if (customResult != null) {
             return customResult;
@@ -366,12 +386,24 @@ public class BukkitWorld extends AbstractWorld {
 
     @Override
     public void dropItem(Vector3 pt, BaseItemStack item) {
+        FoliaEditOperation foliaOperation = FoliaEditOperation.current();
+        if (foliaOperation != null) {
+            foliaOperation.callOnOwner(this, pt.toBlockPoint(), () -> {
+                dropItem(pt, item);
+                return null;
+            });
+            return;
+        }
         World world = getWorld();
         world.dropItemNaturally(BukkitAdapter.adapt(world, pt), BukkitAdapter.adapt(item));
     }
 
     @Override
     public void checkLoadedChunk(BlockVector3 pt) {
+        if (FoliaEditOperation.current() != null) {
+            // The engine loads chunks on their own region when it takes a snapshot
+            return;
+        }
         World world = getWorld();
 
         world.getChunkAt(pt.x() >> 4, pt.z() >> 4);
@@ -410,6 +442,11 @@ public class BukkitWorld extends AbstractWorld {
 
     @Override
     public void fixAfterFastMode(Iterable<BlockVector2> chunks) {
+        FoliaEditOperation foliaOperation = FoliaEditOperation.current();
+        if (foliaOperation != null) {
+            foliaOperation.runForChunks(this, chunks, (world, chunk) -> world.fixAfterFastMode(List.of(chunk)));
+            return;
+        }
         World world = getWorld();
         for (BlockVector2 chunkPos : chunks) {
             world.refreshChunk(chunkPos.x(), chunkPos.z());
@@ -418,6 +455,11 @@ public class BukkitWorld extends AbstractWorld {
 
     @Override
     public void sendBiomeUpdates(Iterable<BlockVector2> chunks) {
+        FoliaEditOperation foliaOperation = FoliaEditOperation.current();
+        if (foliaOperation != null) {
+            foliaOperation.runForChunks(this, chunks, (world, chunk) -> world.sendBiomeUpdates(List.of(chunk)));
+            return;
+        }
         BukkitImplAdapter adapter = WorldEditPlugin.getInstance().getBukkitImplAdapter();
         if (adapter != null) {
             adapter.sendBiomeUpdates(getWorld(), chunks);
@@ -427,6 +469,10 @@ public class BukkitWorld extends AbstractWorld {
     @Deprecated
     @Override
     public boolean playEffect(Vector3 position, int type, int data) {
+        FoliaEditOperation foliaOperation = FoliaEditOperation.current();
+        if (foliaOperation != null) {
+            return foliaOperation.callOnOwner(this, position.toBlockPoint(), () -> playEffect(position, type, data));
+        }
         World world = getWorld();
 
         final Effect effect = effects.get(type);
@@ -491,11 +537,23 @@ public class BukkitWorld extends AbstractWorld {
 
     @Override
     public void simulateBlockMine(BlockVector3 pt) {
+        FoliaEditOperation foliaOperation = FoliaEditOperation.current();
+        if (foliaOperation != null) {
+            foliaOperation.callOnOwner(this, pt, () -> {
+                simulateBlockMine(pt);
+                return null;
+            });
+            return;
+        }
         getWorld().getBlockAt(pt.x(), pt.y(), pt.z()).breakNaturally();
     }
 
     @Override
     public boolean canPlaceAt(BlockVector3 position, com.sk89q.worldedit.world.block.BlockState blockState) {
+        FoliaEditOperation foliaOperation = FoliaEditOperation.current();
+        if (foliaOperation != null) {
+            return foliaOperation.callOnOwner(this, position, () -> canPlaceAt(position, blockState));
+        }
         BukkitImplAdapter adapter = WorldEditPlugin.getInstance().getBukkitImplAdapter();
         if (adapter != null) {
             return adapter.canPlaceAt(getWorld(), position, blockState);
@@ -506,6 +564,10 @@ public class BukkitWorld extends AbstractWorld {
 
     @Override
     public boolean generateFeature(ConfiguredFeatureType type, EditSession editSession, BlockVector3 position) {
+        FoliaEditOperation foliaOperation = FoliaEditOperation.current();
+        if (foliaOperation != null) {
+            return foliaOperation.callOnOwner(this, position, () -> generateFeature(type, editSession, position));
+        }
         BukkitImplAdapter adapter = WorldEditPlugin.getInstance().getBukkitImplAdapter();
         if (adapter != null) {
             return adapter.generateFeature(type, getWorld(), editSession, position);
@@ -516,6 +578,10 @@ public class BukkitWorld extends AbstractWorld {
 
     @Override
     public boolean generateStructure(StructureType type, EditSession editSession, BlockVector3 position) {
+        FoliaEditOperation foliaOperation = FoliaEditOperation.current();
+        if (foliaOperation != null) {
+            return foliaOperation.callOnOwner(this, position, () -> generateStructure(type, editSession, position));
+        }
         BukkitImplAdapter adapter = WorldEditPlugin.getInstance().getBukkitImplAdapter();
         if (adapter != null) {
             return adapter.generateStructure(type, getWorld(), editSession, position);
@@ -535,6 +601,10 @@ public class BukkitWorld extends AbstractWorld {
 
     @Override
     public com.sk89q.worldedit.world.block.BlockState getBlock(BlockVector3 position) {
+        FoliaEditOperation foliaOperation = FoliaEditOperation.current();
+        if (foliaOperation != null) {
+            return foliaOperation.getBlock(this, position);
+        }
         checkFoliaRead(position);
         BukkitImplAdapter adapter = WorldEditPlugin.getInstance().getBukkitImplAdapter();
         if (adapter != null) {
@@ -557,6 +627,10 @@ public class BukkitWorld extends AbstractWorld {
 
     @Override
     public <B extends BlockStateHolder<B>> boolean setBlock(BlockVector3 position, B block, SideEffectSet sideEffects) {
+        FoliaEditOperation foliaOperation = FoliaEditOperation.current();
+        if (foliaOperation != null) {
+            return foliaOperation.setBlock(this, position, block, sideEffects);
+        }
         boolean folia = WorldEditPlugin.getInstance().isFolia();
         if (folia) {
             sideEffects = FoliaRegionAccess.clipSideEffects(getWorld(), position, sideEffects);
@@ -588,6 +662,10 @@ public class BukkitWorld extends AbstractWorld {
 
     @Override
     public BaseBlock getFullBlock(BlockVector3 position) {
+        FoliaEditOperation foliaOperation = FoliaEditOperation.current();
+        if (foliaOperation != null) {
+            return foliaOperation.getFullBlock(this, position);
+        }
         checkFoliaRead(position);
         BukkitImplAdapter adapter = WorldEditPlugin.getInstance().getBukkitImplAdapter();
         if (adapter != null) {
@@ -600,6 +678,14 @@ public class BukkitWorld extends AbstractWorld {
     @Override
     public Set<SideEffect> applySideEffects(BlockVector3 position, com.sk89q.worldedit.world.block.BlockState previousType,
             SideEffectSet sideEffectSet) {
+        FoliaEditOperation foliaOperation = FoliaEditOperation.current();
+        if (foliaOperation != null && worldNativeAccess != null) {
+            foliaOperation.applySideEffects(this, position, previousType, sideEffectSet);
+            return Sets.intersection(
+                WorldEditPlugin.getInstance().getInternalPlatform().getSupportedSideEffects(),
+                sideEffectSet.getSideEffectsToApply()
+            );
+        }
         if (worldNativeAccess != null) {
             if (WorldEditPlugin.getInstance().isFolia()) {
                 sideEffectSet = FoliaRegionAccess.clipSideEffects(getWorld(), position, sideEffectSet);
@@ -630,6 +716,10 @@ public class BukkitWorld extends AbstractWorld {
 
     @Override
     public boolean useItem(BlockVector3 position, BaseItem item, Direction face) {
+        FoliaEditOperation foliaOperation = FoliaEditOperation.current();
+        if (foliaOperation != null) {
+            return foliaOperation.callOnOwner(this, position, () -> useItem(position, item, face));
+        }
         BukkitImplAdapter adapter = WorldEditPlugin.getInstance().getBukkitImplAdapter();
         if (adapter != null) {
             return adapter.simulateItemUse(getWorld(), position, item, face);
@@ -640,6 +730,10 @@ public class BukkitWorld extends AbstractWorld {
 
     @Override
     public BiomeType getBiome(BlockVector3 position) {
+        FoliaEditOperation foliaOperation = FoliaEditOperation.current();
+        if (foliaOperation != null) {
+            return foliaOperation.getBiome(this, position);
+        }
         checkFoliaRead(position);
         BukkitImplAdapter adapter = WorldEditPlugin.getInstance().getBukkitImplAdapter();
         if (adapter != null) {
@@ -651,6 +745,10 @@ public class BukkitWorld extends AbstractWorld {
 
     @Override
     public boolean setBiome(BlockVector3 position, BiomeType biome) {
+        FoliaEditOperation foliaOperation = FoliaEditOperation.current();
+        if (foliaOperation != null) {
+            return foliaOperation.setBiome(this, position, biome);
+        }
         BukkitImplAdapter adapter = WorldEditPlugin.getInstance().getBukkitImplAdapter();
         if (adapter != null) {
             adapter.setBiome(BukkitAdapter.adapt(getWorld(), position), biome);

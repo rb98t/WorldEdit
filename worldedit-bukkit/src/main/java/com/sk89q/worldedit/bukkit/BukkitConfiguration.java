@@ -21,6 +21,7 @@ package com.sk89q.worldedit.bukkit;
 
 import com.sk89q.util.yaml.YAMLProcessor;
 import com.sk89q.worldedit.WorldEdit;
+import com.sk89q.worldedit.bukkit.folia.FoliaEngineConfig;
 import com.sk89q.worldedit.util.YAMLConfiguration;
 import com.sk89q.worldedit.util.report.Unreported;
 import org.apache.logging.log4j.LogManager;
@@ -41,9 +42,15 @@ public class BukkitConfiguration extends YAMLConfiguration {
         this.plugin = plugin;
     }
 
+    /**
+     * Settings of the Folia edit engine.
+     */
+    public FoliaEngineConfig foliaEngine = FoliaEngineConfig.DEFAULTS;
+
     @Override
     public void load() {
         super.load();
+        foliaEngine = FoliaEngineConfig.load(config);
         noOpPermissions = config.getBoolean("no-op-permissions", false);
         unsupportedVersionEditing = "I accept that I will receive no support with this flag enabled.".equals(
                 config.getString("allow-editing-on-unsupported-versions", "false"));

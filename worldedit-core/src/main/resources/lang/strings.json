@@ -511,5 +511,8 @@
     "worldedit.bukkit.folia.selection-not-accessible": "Your selection is not inside the Folia region this command runs in: it is too far away, or overlaps the area of another region (e.g. near other players). Move closer to it or make it smaller.",
     "worldedit.bukkit.folia.regen-seed-unsupported": "On Folia, //regen can't use a different seed (Minecraft 26.1+ world generation doesn't support it). Run //regen without a seed.",
     "worldedit.bukkit.folia.regen-failed": "Regenerating the area failed. See the server log for details.",
+    "worldedit.bukkit.folia.engine-failed": "The edit failed on the Folia edit engine. See the server log for details.",
+    "worldedit.bukkit.folia.engine-stopped": "WorldEdit is shutting down; the edit was stopped before all changes were applied.",
+    "worldedit.bukkit.folia.engine-apply-failed": "{0} changes could not be applied. See the server log for details.",
     "worldedit.bukkit.folia.thread-check-failed": "The edit was stopped at {0} because it reached an area owned by another Folia region. Move closer to the area or edit a smaller part of it."
 }

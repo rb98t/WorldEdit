@@ -43,6 +43,12 @@ public class FoliaSelectionListener {
             return;
         }
         Region selection = event.getSelection();
+        FoliaEditOperation operation = FoliaEditOperation.current();
+        if (operation != null) {
+            // The edit engine can reach every chunk; just start loading the selection's snapshots in parallel
+            operation.prefetch(bukkitWorld, selection.getChunks());
+            return;
+        }
         BlockVector3 min = selection.getMinimumPoint();
         BlockVector3 max = selection.getMaximumPoint();
         long chunkCount = ((long) (max.x() >> 4) - (min.x() >> 4) + 1) * ((long) (max.z() >> 4) - (min.z() >> 4) + 1);

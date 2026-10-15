@@ -50,7 +50,9 @@ public class FoliaExtentListener {
         // This prevents WorldEdit from inadvertently causing chunk loads or other thread-shenanigans when running on Folia.
         // BEFORE_HISTORY keeps skipped changes out of the history, BEFORE_CHANGE also catches changes that bypass it;
         // BEFORE_REORDER would only repeat the BEFORE_HISTORY check.
+        // Edits on the Folia edit engine can reach every chunk; it applies changes on the owning regions itself.
         if (event.getStage() == EditSession.Stage.BEFORE_REORDER
+                || FoliaEditOperation.current() != null
                 || !(event.getWorld() instanceof BukkitWorld bukkitWorld)) {
             return;
         }

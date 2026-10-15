@@ -31,6 +31,7 @@ import com.sk89q.worldedit.WorldEdit;
 import com.sk89q.worldedit.bukkit.adapter.AdapterLoadException;
 import com.sk89q.worldedit.bukkit.adapter.BukkitImplAdapter;
 import com.sk89q.worldedit.bukkit.adapter.BukkitImplLoader;
+import com.sk89q.worldedit.bukkit.folia.FoliaEditEngine;
 import com.sk89q.worldedit.bukkit.folia.FoliaExtentListener;
 import com.sk89q.worldedit.bukkit.folia.FoliaSelectionListener;
 import com.sk89q.worldedit.event.platform.CommandEvent;
@@ -95,6 +96,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.logging.Level;
+import javax.annotation.Nullable;
 
 import static com.google.common.base.Preconditions.checkNotNull;
 import static com.sk89q.worldedit.internal.anvil.ChunkDeleter.DELCHUNKS_FILE_NAME;
@@ -113,6 +115,8 @@ public class WorldEditPlugin extends JavaPlugin implements TabCompleter {
         SimpleLifecycled.invalid();
     private BukkitServerInterface platform;
     private BukkitConfiguration config;
+    @Nullable
+    private FoliaEditEngine foliaEditEngine;
 
     @Override
     public void onLoad() {
@@ -186,6 +190,7 @@ public class WorldEditPlugin extends JavaPlugin implements TabCompleter {
             // Inject Folia-anti-break extent
             WorldEdit.getInstance().getEventBus().register(new FoliaExtentListener());
             WorldEdit.getInstance().getEventBus().register(new FoliaSelectionListener());
+            foliaEditEngine = new FoliaEditEngine(this, this::getBukkitImplAdapter, () -> config.foliaEngine);
         }
     }
 
@@ -308,6 +313,9 @@ public class WorldEditPlugin extends JavaPlugin implements TabCompleter {
      */
     @Override
     public void onDisable() {
+        if (foliaEditEngine != null) {
+            foliaEditEngine.shutdown();
+        }
         WorldEdit worldEdit = WorldEdit.getInstance();
         worldEdit.getSessionManager().unload();
         if (platform != null) {
@@ -387,6 +395,11 @@ public class WorldEditPlugin extends JavaPlugin implements TabCompleter {
     public boolean onCommand(CommandSender sender, Command cmd, String commandLabel, String[] args) {
         String arguments = rebuildArguments(commandLabel, args);
         CommandEvent event = new CommandEvent(wrapCommandSender(sender), arguments);
+        if (foliaEditEngine != null && foliaEditEngine.accepts(sender)) {
+            // On Folia, run the command off the region thread; the engine applies changes on the owning regions
+            foliaEditEngine.dispatch(sender, event.getActor(), () -> getWorldEdit().getEventBus().post(event));
+            return true;
+        }
         getWorldEdit().getEventBus().post(event);
 
         return true;

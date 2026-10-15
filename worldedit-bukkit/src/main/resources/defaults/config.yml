@@ -151,3 +151,14 @@ debug: false
 show-help-on-first-use: true
 server-side-cui: true
 command-block-support: false
+
+# Folia only: run commands off the region threads and apply changes on the regions that own the chunks,
+# in small batches per tick (no region freeze, edits can reach every region). Set enabled to false to go
+# back to running commands synchronously on the region thread.
+folia:
+    engine:
+        enabled: true
+        max-blocks-per-task: 8192
+        max-millis-per-task: 3
+        max-chunks-in-flight: 16
+        max-cached-chunks: 1024
