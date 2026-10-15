@@ -10,6 +10,7 @@ Longer material lives in [`docs/ai/`](docs/ai/).
 | [`docs/ai/upstream-sync.md`](docs/ai/upstream-sync.md) | Pulling EngineHub upstream, fork branch model, supporting a new MC/Paper/Folia version ahead of upstream |
 | [`docs/ai/folia-support-status.md`](docs/ai/folia-support-status.md) | Audit of what works / is blocked / is unsafe on Folia 26.3, with a prioritized backlog |
 | [`docs/ai/regen-on-folia.md`](docs/ai/regen-on-folia.md) | Why `//regen` fails on Folia, what Folia would need to support it, parked WorldEdit-side prototype |
+| [`docs/ai/upstream-contributions.md`](docs/ai/upstream-contributions.md) | Fork changes that could go upstream as small PRs, EngineHub contribution rules |
 
 ---
 

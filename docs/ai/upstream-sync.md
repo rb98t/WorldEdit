@@ -34,26 +34,65 @@ fork/7.4.x     ─────────────●─[Fork]─[Fork]─M�
   when upstream merges them.
 - Docs for AI tools (`AGENTS.md`, `docs/ai/`) are fork-only files; upstream never touches them, so they never conflict.
 
-## 2. Pulling upstream changes
+## 2. Pulling upstream changes (regular sync checklist)
 
-```powershell
-git fetch upstream
-git switch version/7.4.x
-git merge --ff-only upstream/version/7.4.x      # must succeed; if it doesn't, someone committed on the mirror
-git push origin version/7.4.x                    # only with the user's OK
+Run this whenever upstream has new commits (`git log --oneline version/7.4.x..upstream/version/7.4.x` is non-empty).
+Pushing both branches to `origin` (the private fork) is part of the routine once the user has asked for a sync.
 
-git switch fork/7.4.x
-git merge --no-ff version/7.4.x -m "Merge upstream version/7.4.x into fork/7.4.x"
-```
+1. **Clean start:** `git status` must be clean; note the current heads
+   (`git rev-parse version/7.4.x fork/7.4.x upstream/version/7.4.x`).
+2. **Fetch and fast-forward the mirror:**
+   ```powershell
+   git fetch upstream; git fetch origin
+   git log --oneline version/7.4.x..upstream/version/7.4.x   # what is new
+   git switch version/7.4.x
+   git merge --ff-only upstream/version/7.4.x               # must succeed; if not, someone committed on the mirror
+   git push origin version/7.4.x
+   ```
+   `version/7.4.x` must equal `upstream/version/7.4.x` afterwards.
+3. **Merge into the fork branch:**
+   ```powershell
+   git switch fork/7.4.x
+   git merge --no-ff version/7.4.x -m "Merge upstream version/7.4.x into fork/7.4.x"
+   ```
+   Put the upstream head hash (and release, if any) in the merge message body.
+4. **Resolve conflicts.** Hot spots, most likely first:
+   - `gradle.properties` (`version=` — the fork uses upstream's version as-is, no suffix; take upstream's value),
+     `gradle/libs.versions.toml`, `worldedit-bukkit/adapters/adapter-*/build.gradle.kts` (`paperDevBundle`) — take upstream.
+   - `worldedit-core/src/main/resources/lang/strings.json` — keep both sides' keys; fork keys are the
+     `worldedit.bukkit.folia.*` and `worldedit.error.selection-not-accessible` entries. Validate the JSON afterwards.
+   - `PlatformCommandManager` (selection injection, `CommandSelectionEvent`), `BukkitWorld` (Folia guards in
+     `getBlock`/`getFullBlock`/`getBiome`/`setBlock`/`applySideEffects`/`regenerate`), `WorldEditPlugin` (listener
+     registration), `bukkit/folia/*` — re-apply the fork logic on top of upstream's new code.
+   - A new adapter (`adapter-<new>`): check whether Folia-relevant behaviour (side effects, chunk access) changed.
+5. **Build and test:**
+   ```powershell
+   .\gradlew.bat :worldedit-bukkit:build :worldedit-core:test :worldedit-bukkit:adapters:adapter-26.3:checkstyleMain
+   ```
+   (Full `build` currently fails only in NeoForge, see `AGENTS.md`.) The `-dist` jar ends up in
+   `worldedit-bukkit/build/libs/`.
+6. **Push the fork branch** (normal push, never force): `git push origin fork/7.4.x`.
+7. **Side branches** (e.g. `fork/folia-regen-detached`): merge `version/7.4.x` into them only if it is conflict-free;
+   otherwise leave them and note it.
+8. **Smoke test on Folia:** the session that runs the Folia test server (the Folia repo's harness, see
+   `C:\Projects\Folia\AGENTS.md`) swaps in the new `-dist` jar and runs the regression scenarios from
+   `folia-support-status.md` §5 (single-player basics, isolated far area, two-region `//stack 250 east`).
+   WorldEdit sessions don't start/stop that server themselves.
+9. **Check for redundant fork commits:** compare
+   `git log --oneline --grep '^\[Fork\]' version/7.4.x..fork/7.4.x` with the new upstream commits / `CHANGELOG.txt`;
+   revert fork commits that upstream made unnecessary (in a new commit, not by rewriting history).
+10. **Log it** in §6 below.
 
-- Use **merge**, not rebase, on `fork/7.4.x` once it has been pushed (rebasing rewrites shared history).
-  Short-lived local feature branches may be rebased onto `fork/7.4.x` freely.
-- After resolving conflicts: `.\gradlew.bat build` (at least `:worldedit-bukkit:build` and `:worldedit-core:test`),
-  then smoke-test on Folia (§5).
-- Check whether upstream fixed something we patched: compare
-  `git log --oneline --grep '^\[Fork\]' version/7.4.x..fork/7.4.x` against the upstream changelog
-  (`CHANGELOG.txt`) and drop/revert redundant fork commits.
-- If a `[Fork]` commit conflicts repeatedly, consider restructuring it so that it touches upstream files less.
+### Merge vs. rebase
+
+**Merge** (`--no-ff`) is the default for `fork/7.4.x`:
+- the branch is pushed and is the base for other sessions/tools, so rewriting it (rebase + force push) would break
+  their checkouts and lose the record of which upstream commit was integrated when;
+- fork commits are small and labelled `[Fork]`, so conflicts stay local to a few files and are resolved once per merge;
+- `git log --first-parent fork/7.4.x` still shows a clean line of fork work + "Merge upstream" commits.
+
+**Rebase** is only for short-lived, unpushed feature branches (rebase them onto `fork/7.4.x`), and for moving to a
+new upstream line via cherry-pick (§3). Never force-push `fork/7.4.x` or `version/7.4.x`.
 
 ## 3. Moving the fork to a new upstream branch
 
@@ -142,3 +181,9 @@ Checklist (console + one player):
 - [ ] `stop` shuts down cleanly (no hanging WorldEdit tasks).
 
 Remove the WorldEdit jar from `run\plugins` afterwards if the Folia session needs a clean server.
+
+## 6. Sync log
+
+| Date | Upstream `version/7.4.x` | Fork merge commit | Notes |
+| :--- | :--- | :--- | :--- |
+| 2026-10-15 | `a642cf0af` → `687fbd50b` (Release 7.4.6, back to 7.4.7-SNAPSHOT; snapshot reading fix for 26.3 #3035; platform dependency bumps incl. Paper dev bundle 26.3.build.190-stable) | see `git log --merges --first-parent fork/7.4.x` | No conflicts. Mirror pushed. `:worldedit-bukkit:build`, `:worldedit-core:test`, adapter-26.3 checkstyle: OK (1m 43s, incl. new dev bundle). Jar: `worldedit-bukkit-7.4.7-SNAPSHOT-dist.jar`. Folia smoke test: by the Folia session. |
