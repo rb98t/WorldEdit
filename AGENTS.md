@@ -10,6 +10,7 @@ Longer material lives in [`docs/ai/`](docs/ai/).
 | [`docs/ai/upstream-sync.md`](docs/ai/upstream-sync.md) | Pulling EngineHub upstream, fork branch model, supporting a new MC/Paper/Folia version ahead of upstream |
 | [`docs/ai/folia-support-status.md`](docs/ai/folia-support-status.md) | Audit of what works / is blocked / is unsafe on Folia 26.3, with a prioritized backlog |
 | [`docs/ai/regen-on-folia.md`](docs/ai/regen-on-folia.md) | How `//regen` works on Folia (detached chunk generation), why not a temporary world, limits, retest scenarios |
+| [`docs/ai/folia-execution-engine.md`](docs/ai/folia-execution-engine.md) | Folia edit engine: commands off the region threads, chunk snapshots, batched per-tick writes, config, test plan |
 | [`docs/ai/upstream-contributions.md`](docs/ai/upstream-contributions.md) | Reference only: the maintainer does not contribute to EngineHub upstream; do not prepare EngineHub PRs |
 
 ---

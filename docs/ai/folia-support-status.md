@@ -185,6 +185,11 @@ If the user's Folia `paperRef` drifts far from Paper build 40, see `upstream-syn
 ### P3 — architecture / nice to have
 
 #### 11. Cross-region execution engine (the real fix for #1–#4, #7)
+- **Status (2026-10-16):** implemented on `fork/7.4.x` behind `folia.engine.enabled` (default on), awaiting live test.
+  Player and console commands run off the region threads; reads use chunk snapshots, writes are applied on the owning
+  regions in batches per tick. This addresses #1 (no clipping inside the engine), #3 (console edits work), #7 (no
+  region freeze) and #10 (player calls from worker threads); tools/brushes and command blocks still use the old path.
+  Design, limits, deferred parts and test plan: [`folia-execution-engine.md`](folia-execution-engine.md).
 - Run Folia edits **off** region threads (WorldEdit executor), behind a Folia `World`/extent implementation that:
   - reads blocks by fetching per-chunk snapshots on the owning region (`getRegionScheduler().run(world, cx, cz, …)` +
     `CompletableFuture`), caching them for the operation;

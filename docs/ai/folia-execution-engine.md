@@ -112,11 +112,35 @@ direct (thread-safe reads).
 
 ## 9. Status / phases
 
-- Phase 1 (this document): design.
-- Phase 2 (implemented, see `folia-support-status.md` #11): engine, snapshots (`adapter-26.3`), per-chunk batching,
-  command dispatch for players and console, `BukkitPlayer` marshalling, config toggle.
-- Deferred: brushes/tools through the engine, cancellation command and progress messages, entity operations through
-  the engine, older adapters' `snapshotChunk`.
+Implemented on `fork/7.4.x` (2026-10-16), **not yet tested live**:
+
+| Commit | Content |
+| :--- | :--- |
+| "Design the cross-region execution engine" | this document |
+| "Add detached chunk snapshots to the 26.3 adapter" | `BukkitImplAdapter#snapshotChunk` / `ChunkSnapshotAccess`, `PaperweightChunkSnapshot` (section copies + block-entity NBT, mutable) |
+| "Run player calls from worker threads on the player" | `FoliaEntityCalls`; `BukkitPlayer` / `BukkitPlayerBlockBag` hop to the entity scheduler from non-tick threads (permission checks cached per wrapper) |
+| "Run commands through a cross-region edit engine" | `FoliaEditEngine` (per-actor queue, worker pool, shutdown), `FoliaEditOperation` (snapshot LRU, prefetch, per-chunk FIFO, batched apply tasks, `callOnOwner`), `BukkitWorld` routing, `FoliaEngineConfig` + `config.yml` `folia.engine.*`, `WorldEditPlugin#onCommand` dispatch, guards skipped inside the engine |
+
+Code map: `worldedit-bukkit/.../bukkit/folia/FoliaEditEngine.java`, `FoliaEditOperation.java`, `FoliaEngineConfig.java`,
+`FoliaEntityCalls.java`; hooks in `BukkitWorld` (each routed method starts with `FoliaEditOperation.current()`),
+`BukkitPlayer`, `BukkitPlayerBlockBag`, `BukkitConfiguration`, `WorldEditPlugin`; adapter: `PaperweightChunkSnapshot`.
+
+Known behaviour of the first version:
+- The command's own messages ("N blocks changed") are sent when the command finishes computing, **before** all changes
+  are applied; the actor's next command starts only after they are applied.
+- Tree/feature/structure generation (`//forest`, `//generate`, tree tool via command) runs on the region owning the
+  target position, blocking the worker; its writes outside that region fail as before.
+- `//regen` generates on the worker thread (no region pause) and writes through the engine.
+- Entity operations, `getEntities` and `createEntity` are unchanged (#5).
+- `LocalSession` is not thread-safe: wand clicks while a command of the same player runs could race (rare).
+
+Deferred (next steps):
+- Brushes and tools used by clicking (event-driven; need the event result synchronously), command blocks.
+- A cancel command and progress messages for long edits (`//cancel` style) — the engine has no cancellation yet,
+  only shutdown.
+- Entity operations through the engine (schedule `createEntity`/`remove` on the owning region).
+- `snapshotChunk` for older adapters (without it the engine is off and the old guards apply).
+- Optional: apply-progress message ("applying… N/M") for edits that take more than a few seconds.
 
 ## 10. Test plan (parent session's harness)
 
