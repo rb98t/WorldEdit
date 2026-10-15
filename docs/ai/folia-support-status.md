@@ -121,14 +121,17 @@ If the user's Folia `paperRef` drifts far from Paper build 40, see `upstream-syn
   `entity.getScheduler().run(...)` or skip and count); filter `getEntities` to owned entities on Folia.
 - **Effort:** S.
 
-#### 6. `//regen` is disabled
+#### 6. `//regen` on Folia
 - **Behaviour (before):** threw "not supported on Folia".
 - **Root cause:** `PaperweightAdapter#regenerate` needs a temporary `ServerLevel`, which Folia can't host.
-- **Status (2026-10-15):** still disabled on `fork/7.4.x`. Direction: lift the limitation in Folia (runtime/temporary
-  world creation) rather than work around it in WorldEdit. Platform requirements and the parked WorldEdit-side
-  prototype (detached proto-chunk generation, local branch `fork/folia-regen-detached`, untested) are described in
-  [`regen-on-folia.md`](regen-on-folia.md).
-- **Effort:** XL in WorldEdit alone; the detached prototype was M, the Folia-side work is tracked in the Folia repo.
+- **Status (2026-10-15):** implemented on `fork/7.4.x` for `adapter-26.3` (commits "Support //regen without a temporary
+  world", "Generate regen chunks in parallel, refuse seeds"): fresh chunks are generated detached from any world with
+  the real level's generator and copied back through the command's `EditSession` (undo, masks, region guards apply).
+  Chosen over a temporary world via the Folia fork's runtime-world support because the edit runs on a region thread,
+  `unloadWorld` isn't available and temporary levels would still fail chunk-thread checks. Limits (region thread waits,
+  no seed, features rooted outside the selection, no entities) and retest scenarios: [`regen-on-folia.md`](regen-on-folia.md).
+  Awaiting live retest.
+- **Effort:** M (done).
 
 ### P2 — performance, robustness
 
@@ -206,7 +209,7 @@ If the user's Folia `paperRef` drifts far from Paper build 40, see `upstream-syn
 4. **#3** (S/M): console handling (refuse first, dispatch later).
 5. **#8, #10** (S): scheduler/effect clean-ups.
 6. **#11 + #7** (XL): cross-region execution engine — only after 1–5 are in and smoke-tested.
-7. **#6** (XL): `//regen` on Folia, last.
+7. ~~**#6**~~: `//regen` on Folia — implemented, awaiting retest.
 
 ## 5. Live test results (2026-10-14)
 

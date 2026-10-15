@@ -1,9 +1,8 @@
 # `//regen` on Folia
 
-Status (2026-10-15): **parked.** The user chose to lift the limitation in Folia (runtime world creation) instead of
-working around it in WorldEdit. A WorldEdit-side prototype (option a below) was written and compiles, but is **not
-merged and not tested live**; it is kept on the local branch `fork/folia-regen-detached` (commit `d315a9d88`). See also
-gap #6 in [`folia-support-status.md`](folia-support-status.md).
+Status (2026-10-15): **implemented on `fork/7.4.x`** (adapter `v26_3` only), commits "Support //regen without a
+temporary world" and "Generate regen chunks in parallel, refuse seeds". Awaiting live retest. See also gap #6 in
+[`folia-support-status.md`](folia-support-status.md).
 
 ## 1. How regen works on Paper (unchanged)
 
@@ -44,9 +43,10 @@ For the unchanged Paper path (`doRegen`) to work on Folia, Folia would have to s
 | (a) Run the vanilla generation steps on private `ProtoChunk`s, without any new level | **Chosen.** All step tasks are public (`ChunkStep#apply`, `ChunkStatusTasks`), `WorldGenRegion` only needs a `StaticCache2D<GenerationChunkHolder>`, and the real level's generator, `RandomState`, structure state and registries are reused. Nothing touches the real chunk system. |
 | (b) Reuse Folia/Moonrise chunk-system generation for detached chunks | Rejected: the chunk system is tied to a level, its regioniser and tickets; there is no API for "generate but don't add". |
 | (c) Delete the chunks on disk and let the server regenerate them | Rejected: impossible for loaded chunks, loses undo, not a WorldEdit edit. |
-| (d) Temp level without registering it | Rejected: see §2 — its regions would be scheduled for ticking. |
+| (d) Temporary level via the Folia fork's runtime-world support (`../Folia/docs/ai/runtime-worlds.md`) | Rejected for now. The fork allows `createWorld` on the global region thread and says a never-registered `ServerLevel` is not scheduled, but WorldEdit runs on the player's region thread, where `getChunkFutureMainThread` on the temporary level still fails `ensureTickThread`, and generation of an unticked level's chunks isn't part of the contract. |
+| (e) `createWorld` + `unloadWorld` with a temporary world | Rejected: must run on the global region thread (the edit runs on a region thread), `unloadWorld` isn't implemented yet, a new world blocks the global tick for the spawn search and is written to `dimensions/` on disk. |
 
-## 4. Prototype of option (a) — branch `fork/folia-regen-detached`, not merged
+## 4. Implementation of option (a)
 
 - `worldedit-bukkit/.../adapter/BukkitImplAdapter#regenerateDetached` — new default method (unsupported by default).
 - `adapter-26.3/.../v26_3/PaperweightDetachedRegen` — keeps a `Map<ChunkPos, DetachedHolder>`; each `DetachedHolder`
@@ -54,23 +54,29 @@ For the unchanged Paper path (`doRegen`) to work on Folia, Folia would have to s
   For each status `STRUCTURE_STARTS → STRUCTURE_REFERENCES → BIOMES → TERRAIN → FEATURES` it generates every chunk in
   the selection's chunk bounding box expanded by `GENERATION_PYRAMID.getStepTo(FEATURES).getAccumulatedRadiusOf(status)`
   (10 / 2 / 2 / 1 / 0 chunks in 26.3), calling `ChunkStep#apply` with a `StaticCache2D` of the step's direct-dependency
-  radius. Structure starts call `ChunkGenerator#createStructures` directly, skipping `ServerLevel#onStructureStartsAvailable`
+  radius. Structure-reference, biome and terrain steps are started for all chunks of a status before any is awaited,
+  so the generator's background executor runs them in parallel; features run one chunk at a time (they write into
+  neighbours). Structure starts call `ChunkGenerator#createStructures` directly, skipping `ServerLevel#onStructureStartsAvailable`
   so the real level's `StructureCheck` is not touched.
 - `PaperweightAdapter#regenerateDetached` copies blocks, block-entity NBT (`getBlockEntityNbtForSaving`) and, with
   `-b`, biomes (`getNoiseBiome` with quart coordinates) into the extent — i.e. the command's normal `EditSession`, so
   history/undo, masks, the Folia region guards and side-effect clipping all apply.
 - `BukkitWorld#regenerate` calls `regenerateDetached` on Folia instead of throwing; adapters without it still give
-  "not supported on Folia". The Paper path is unchanged.
+  "not supported on Folia". A seed gives `worldedit.bukkit.folia.regen-seed-unsupported`; API callers also get the
+  `FoliaRegionAccess.makeAccessible` check. The Paper path is unchanged.
 - `//regen` takes `@Selection`, so `FoliaSelectionListener` already refuses selections the region can't access.
 
 ## 5. Limits
 
-- **Runs on the command's region thread**, synchronously (like the rest of WorldEdit on Folia). The region freezes while
-  generating; cost grows with the selection's chunk box `n×m`: structure starts for `(n+20)(m+20)` chunks (cheap per
+- **The command's region thread waits** for the generation (WorldEdit commands are synchronous; writing back later
+  would need an asynchronous command flow in core). Terrain/biome work runs in parallel on the background executor,
+  but the region still pauses until generation and copying finish; cost grows with the selection's chunk box `n×m`: structure starts for `(n+20)(m+20)` chunks (cheap per
   chunk unless a structure starts there), biomes for `(n+4)(m+4)`, terrain (the expensive part) for `(n+2)(m+2)`,
-  features for `n×m`. Expect roughly 0.5–2 s for a 1-chunk selection, more near large structures. Biome/terrain
-  sub-tasks may use the background executor; the region thread waits for them.
-- **No seed override** (`//regen <seed>`): same as Paper on 26.1+, worldgen can't take another seed.
+  features for `n×m`. Estimate (not measured yet): 0.5–2 s for a 1-chunk selection, more near large structures.
+  Generation time is logged at `FINE` by the adapter.
+- **No seed override** (`//regen <seed>`): refused with a clear message; same limitation as Paper on 26.1+.
+- **No temporary worlds**: nothing is registered or written to disk, so repeated regens can't leak worlds; the
+  generated proto-chunks are garbage once the command ends.
 - **Features crossing chunk borders**: only the selection's chunks get `FEATURES`, so trees/ores whose origin lies in a
   neighbouring chunk are missing near the selection edge (same as the Paper path).
 - **Not copied**: entities (structure mobs, item frames, …), light (relit by the normal `LIGHTING` side effect),
@@ -85,7 +91,7 @@ For the unchanged Paper path (`doRegen`) to work on Folia, Folia would have to s
 1. Small regen near the player: `//pos1`/`//pos2` across ~10×10×10 blocks after `//set stone`; `//regen` → original
    terrain back; time it (server log / chat).
 2. `//regen -b` after `//setbiome desert` on the same area → blocks and biomes restored (`/locate biome` or F3).
-3. `//regen 12345` (seed) → "not supported" style error, nothing changed.
+3. `//regen 12345` (seed) → "Regenerating with a different seed is not supported…", nothing changed.
 4. Selection across a chunk border (e.g. x 10 → 25) → seamless result on both sides.
 5. Area with structures/trees (village or forest): `//set air` a 32×32 column, `//regen` → structure pieces/trees
    back inside the selection (expect missing parts of features rooted outside it).
@@ -93,3 +99,5 @@ For the unchanged Paper path (`doRegen`) to work on Folia, Folia would have to s
 7. Selection inside another player's region → refused with `selection-not-accessible`, nothing generated.
 8. Larger regen (e.g. 3×3 chunks) → note the time and whether the Folia watchdog prints "has not responded" dumps.
 9. Server log: no ERROR lines, no "Thread failed main thread check".
+10. Repeated regens (e.g. 10× the same area): `Bukkit.getWorlds()` unchanged (no `worldeditregentempworld`), no
+    growing heap after GC, TPS of other regions unaffected.
