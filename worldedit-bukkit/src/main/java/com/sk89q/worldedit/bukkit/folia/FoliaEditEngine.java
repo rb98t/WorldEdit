@@ -36,6 +36,8 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 
 /**
@@ -48,6 +50,7 @@ import java.util.function.Supplier;
 public final class FoliaEditEngine {
 
     private static final Logger LOGGER = LogManagerCompat.getLogger();
+    private static final long SHUTDOWN_WAIT_SECONDS = 10;
 
     private final Plugin plugin;
     private final Supplier<BukkitImplAdapter> adapter;
@@ -56,6 +59,7 @@ public final class FoliaEditEngine {
         new ThreadFactoryBuilder().setNameFormat("WorldEdit Folia Worker #%d").setDaemon(true).build()
     );
     private final Map<Object, CompletableFuture<Void>> queues = new ConcurrentHashMap<>();
+    private final AtomicInteger activeOperations = new AtomicInteger();
     private volatile boolean running = true;
 
     /**
@@ -126,6 +130,7 @@ public final class FoliaEditEngine {
             return;
         }
         FoliaEditOperation operation = new FoliaEditOperation(this, config.get());
+        activeOperations.incrementAndGet();
         operation.bind();
         try {
             command.run();
@@ -133,12 +138,15 @@ public final class FoliaEditEngine {
         } catch (Throwable t) {
             if (running) {
                 LOGGER.warn("A WorldEdit command failed on the Folia edit engine", t);
+                actor.printError(TranslatableComponent.of("worldedit.bukkit.folia.engine-failed"));
             }
-            actor.printError(TranslatableComponent.of(running
-                ? "worldedit.bukkit.folia.engine-failed"
-                : "worldedit.bukkit.folia.engine-stopped"));
+            // When stopping, the shutdown logs one summary line instead
         } finally {
             operation.unbind();
+            activeOperations.decrementAndGet();
+        }
+        if (!running) {
+            return;
         }
         int failed = operation.getFailedChanges();
         if (failed > 0) {
@@ -153,6 +161,18 @@ public final class FoliaEditEngine {
      */
     public void shutdown() {
         running = false;
+        int active = activeOperations.get();
         workers.shutdownNow();
+        try {
+            // Let running commands notice the shutdown before the rest of WorldEdit (registries, adapter) goes away
+            if (!workers.awaitTermination(SHUTDOWN_WAIT_SECONDS, TimeUnit.SECONDS)) {
+                LOGGER.warn("Folia edit engine workers did not stop within " + SHUTDOWN_WAIT_SECONDS + " seconds");
+            }
+        } catch (InterruptedException _) {
+            Thread.currentThread().interrupt();
+        }
+        if (active > 0) {
+            LOGGER.info("Stopped " + active + " running WorldEdit edit(s); changes that were not applied yet are lost");
+        }
     }
 }

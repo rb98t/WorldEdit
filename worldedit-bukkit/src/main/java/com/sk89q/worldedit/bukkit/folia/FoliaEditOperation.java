@@ -24,7 +24,9 @@ import com.sk89q.worldedit.bukkit.adapter.ChunkSnapshotAccess;
 import com.sk89q.worldedit.internal.util.LogManagerCompat;
 import com.sk89q.worldedit.math.BlockVector2;
 import com.sk89q.worldedit.math.BlockVector3;
+import com.sk89q.worldedit.regions.RegionOperationException;
 import com.sk89q.worldedit.util.SideEffectSet;
+import com.sk89q.worldedit.util.formatting.text.TranslatableComponent;
 import com.sk89q.worldedit.world.biome.BiomeType;
 import com.sk89q.worldedit.world.block.BaseBlock;
 import com.sk89q.worldedit.world.block.BlockState;
@@ -183,6 +185,7 @@ public final class FoliaEditOperation {
      * @param chunkPositions the chunks
      */
     public void prefetch(BukkitWorld world, Set<BlockVector2> chunkPositions) {
+        checkRunning();
         if (chunkPositions.size() > config.maxCachedChunks() / 2) {
             return;
         }
@@ -208,6 +211,7 @@ public final class FoliaEditOperation {
      * @return the block state
      */
     public BlockState getBlock(BukkitWorld world, BlockVector3 position) {
+        checkRunning();
         return snapshotAt(world, position).getBlock(position.x(), position.y(), position.z());
     }
 
@@ -219,6 +223,7 @@ public final class FoliaEditOperation {
      * @return the block
      */
     public BaseBlock getFullBlock(BukkitWorld world, BlockVector3 position) {
+        checkRunning();
         return snapshotAt(world, position).getFullBlock(position.x(), position.y(), position.z());
     }
 
@@ -230,6 +235,7 @@ public final class FoliaEditOperation {
      * @return the biome
      */
     public BiomeType getBiome(BukkitWorld world, BlockVector3 position) {
+        checkRunning();
         return snapshotAt(world, position).getBiome(position.x(), position.y(), position.z());
     }
 
@@ -247,6 +253,7 @@ public final class FoliaEditOperation {
      */
     public <B extends BlockStateHolder<B>> boolean setBlock(BukkitWorld world, BlockVector3 position, B block,
                                                             SideEffectSet sideEffects) {
+        checkRunning();
         ChunkWork work = work(world, position.x() >> 4, position.z() >> 4);
         snapshot(work).setBlock(position.x(), position.y(), position.z(), block);
         enqueue(work, target -> target.setBlock(position, block, sideEffects));
@@ -263,6 +270,7 @@ public final class FoliaEditOperation {
      */
     public void applySideEffects(BukkitWorld world, BlockVector3 position, BlockState previousType,
                                  SideEffectSet sideEffects) {
+        checkRunning();
         ChunkWork work = work(world, position.x() >> 4, position.z() >> 4);
         enqueue(work, target -> {
             var _ = target.applySideEffects(position, previousType, sideEffects);
@@ -278,6 +286,7 @@ public final class FoliaEditOperation {
      * @return always true
      */
     public boolean setBiome(BukkitWorld world, BlockVector3 position, BiomeType biome) {
+        checkRunning();
         ChunkWork work = work(world, position.x() >> 4, position.z() >> 4);
         snapshot(work).setBiome(position.x(), position.y(), position.z(), biome);
         enqueue(work, target -> target.setBiome(position, biome));
@@ -292,6 +301,7 @@ public final class FoliaEditOperation {
      * @param task the task
      */
     public void runForChunks(BukkitWorld world, Iterable<BlockVector2> chunkPositions, ChunkTask task) {
+        checkRunning();
         List<ChunkWork> touched = new ArrayList<>();
         for (BlockVector2 chunk : chunkPositions) {
             ChunkWork work = work(world, chunk.x(), chunk.z());
@@ -326,6 +336,7 @@ public final class FoliaEditOperation {
      * @return the result
      */
     public <T> T callOnOwner(BukkitWorld world, BlockVector3 position, Supplier<T> task) {
+        checkRunning();
         flush();
         int chunkX = position.x() >> 4;
         int chunkZ = position.z() >> 4;
@@ -380,7 +391,7 @@ public final class FoliaEditOperation {
     private void apply(ChunkWork work) {
         if (!engine.isRunning()) {
             work.pending.clear();
-            finish(work, new IllegalStateException("The Folia edit engine was stopped"));
+            finish(work, stopped());
             return;
         }
         long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(config.maxMillisPerTask());
@@ -456,7 +467,7 @@ public final class FoliaEditOperation {
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new IllegalStateException("Interrupted while waiting for the region threads", e);
+            throw interrupted(e);
         }
     }
 
@@ -475,7 +486,7 @@ public final class FoliaEditOperation {
                 throw new IllegalStateException(e.getCause());
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
-                throw new IllegalStateException("Interrupted while waiting for the region threads", e);
+                throw interrupted(e);
             }
         }
     }
@@ -488,10 +499,33 @@ public final class FoliaEditOperation {
         }
     }
 
-    private void checkWaiting(long waited) {
+    private void checkRunning() {
         if (!engine.isRunning()) {
-            throw new IllegalStateException("The Folia edit engine was stopped");
+            throw stopped();
         }
+    }
+
+    private RuntimeException interrupted(InterruptedException e) {
+        if (!engine.isRunning()) {
+            return stopped();
+        }
+        return new IllegalStateException("Interrupted while waiting for the region threads", e);
+    }
+
+    /**
+     * The error for an operation stopped by the engine shutting down. It is a {@link RegionOperationException}
+     * so that WorldEdit's command handling shows a message instead of logging an unexpected error.
+     *
+     * @return the exception to throw
+     */
+    static RuntimeException stopped() {
+        return new RuntimeException(new RegionOperationException(
+            TranslatableComponent.of("worldedit.bukkit.folia.engine-stopped")
+        ));
+    }
+
+    private void checkWaiting(long waited) {
+        checkRunning();
         if (waited >= WAIT_TIMEOUT_MILLIS) {
             throw new IllegalStateException("Timed out waiting for the region threads");
         }
