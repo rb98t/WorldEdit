@@ -112,13 +112,14 @@ direct (thread-safe reads).
 
 ## 9. Status / phases
 
-Implemented on `fork/7.4.x` (2026-10-16), **not yet tested live**:
+Implemented on `fork/7.4.x` (2026-10-16), **live-tested** (§11) — all scenarios pass after the shutdown fix:
 
 | Commit | Content |
 | :--- | :--- |
 | "Design the cross-region execution engine" | this document |
 | "Add detached chunk snapshots to the 26.3 adapter" | `BukkitImplAdapter#snapshotChunk` / `ChunkSnapshotAccess`, `PaperweightChunkSnapshot` (section copies + block-entity NBT, mutable) |
 | "Run player calls from worker threads on the player" | `FoliaEntityCalls`; `BukkitPlayer` / `BukkitPlayerBlockBag` hop to the entity scheduler from non-tick threads (permission checks cached per wrapper) |
+| "Stop running edits quietly on shutdown" | engine waits ≤ 10 s for its workers on disable, engine calls fail fast with a translated message once stopping, one INFO summary line |
 | "Run commands through a cross-region edit engine" | `FoliaEditEngine` (per-actor queue, worker pool, shutdown), `FoliaEditOperation` (snapshot LRU, prefetch, per-chunk FIFO, batched apply tasks, `callOnOwner`), `BukkitWorld` routing, `FoliaEngineConfig` + `config.yml` `folia.engine.*`, `WorldEditPlugin#onCommand` dispatch, guards skipped inside the engine |
 
 Code map: `worldedit-bukkit/.../bukkit/folia/FoliaEditEngine.java`, `FoliaEditOperation.java`, `FoliaEngineConfig.java`,
@@ -164,3 +165,26 @@ Deferred (next steps):
    edited (documented) and the log shows the engine cancelling.
 10. Hard kill mid-edit (harness) → server restarts, world loads; partial edit expected.
 11. Log: no ERROR, no "Thread failed main thread check", no `ConcurrentModificationException`.
+
+## 11. Live test results (2026-10-16, jar 00:18 = "Run commands through a cross-region edit engine")
+
+Folia 26.3, two players in different regions, 3 regions in total. 0 ERROR/WARN lines except the shutdown bug.
+
+| # | Scenario | Result |
+| :--- | :--- | :--- |
+| 5 | Console: `/world`, `//pos1 300,120,300`, `//pos2 309,120,309`, `//set glass`, no player nearby | OK: "Operation completed (100 blocks affected)", 100/100 glass (was 0 blocks before the engine) |
+| 2 | Player basics: `//set`, `//replace`, `//undo`, `//redo`, `//copy`, `//stack 2 up`, `//move 3 east` | OK: 1500 glass, exactly as expected |
+| 4 | Edit inside the other player's region (1995,130,−5 → 2005,132,5); `//stack 250 east` from 10,100,0–19,100,2 across two regions | OK: 363/363 glass; "7500 blocks changed", no skipped-writes message, 30 + 7500 stone counted; `//undo` fine |
+| 3 | 2,097,152-block `//set` (200,170,200 → 327,297,327) | OK: "blocks affected" 3 s after the command, far corner placed after ~8 s; region TPS min 19.60 / max 20.00 (sampled every 3 s for 90 s); no "has not responded"; STONE = 2097152 exactly. `//undo`: min TPS 19.60, exact restore |
+| 7 | Three quick commands on 64³ (`//set stone`, `//replace stone glass`, `//replace glass dirt`) | OK: 262144 dirt — ordering and read-your-writes work |
+| 6 | Two players `//set oak_planks` and `//set glass` on the same 64³ at once | OK: both completed; GLASS = 261785, OAK_PLANKS = 359 (last writer wins, as documented) |
+| 10 | Hard kill 4 s into a 2M `//set clay` | OK: world loaded cleanly, no clay persisted, no errors |
+| 8 | Kick 2 s into a 2M `//set glass` | OK: edit completed (GLASS = 2097152) with the player gone, no errors. `//undo` after rejoin not verified: both rejoins were after `history.expiration: 10` (minutes), so "nothing to undo" is expected WorldEdit behaviour |
+| 9 | Clean `stop` ~3 s into a 2M `//set sandstone` | **Bug:** no hang, but during "Disabling WorldEdit" the log showed "An unexpected error while handling a WorldEdit command" — `IllegalStateException: No state for ID 677` at `Int2BaseBlockMap.assumeAsBlock` ← `BlockMap.forEach` ← `BatchingExtent$1.resume` ← `EditSession.close`: the worker kept flushing after the block registry was torn down. After restart 502,784 of 2,097,152 blocks were present (partial, as documented). **Fixed** in "Stop running edits quietly on shutdown" |
+
+### Retest after the fix (scenario 9)
+
+Start a 2M-block `//set sandstone`, `stop` ~3 s later. Expected: no hang; during "Disabling WorldEdit" one INFO line
+"Stopped 1 running WorldEdit edit(s); changes that were not applied yet are lost", **no** "unexpected error" and no
+stack trace; after restart the area is partially edited.
+

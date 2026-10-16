@@ -84,6 +84,8 @@ If the user's Folia `paperRef` drifts far from Paper build 40, see `upstream-syn
   reads the world directly.
 
 #### 3. Console (and other global-thread) commands silently do nothing
+- **Status (2026-10-16):** solved by the edit engine (#11): console edits run off the global thread and are
+  applied on the owning regions (live test: 100/100 blocks). Command blocks still use the old path.
 - **Behaviour:** console runs on the global region thread, which owns no chunks, so every write is filtered out
   (and reads throw, see #2). CraftScripts and other plugins calling the API from the global thread / async threads
   have the same problem.
@@ -140,6 +142,8 @@ If the user's Folia `paperRef` drifts far from Paper build 40, see `upstream-syn
 ### P2 — performance, robustness
 
 #### 7. Large edits freeze the whole region
+- **Status (2026-10-16):** solved by the edit engine (#11): a 2M-block `//set` kept every region at ≥ 19.6 TPS,
+  no watchdog dumps. Tools/brushes used by clicking still run on the region thread.
 - **Behaviour:** an edit runs to completion on the region thread; every player/entity in that region stalls, and
   `FoliaWatchdogThread` logs a thread dump every 5 s. WorldEdit's watchdog ticking (`SpigotWatchdog`/`MojangWatchdog`
   in the adapter) targets the Spigot/vanilla watchdog and does nothing for Folia's region watchdog.
@@ -185,7 +189,11 @@ If the user's Folia `paperRef` drifts far from Paper build 40, see `upstream-syn
 ### P3 — architecture / nice to have
 
 #### 11. Cross-region execution engine (the real fix for #1–#4, #7)
-- **Status (2026-10-16):** implemented on `fork/7.4.x` behind `folia.engine.enabled` (default on), awaiting live test.
+- **Status (2026-10-16):** implemented on `fork/7.4.x` behind `folia.engine.enabled` (default on) and **verified live**:
+  console edits (100/100), edits inside another player's region and across regions (no skipped blocks), a 2M-block
+  `//set` with region TPS ≥ 19.6 everywhere and an exact block count, ordering/read-your-writes, concurrent edits,
+  kick and hard kill mid-edit. A clean `stop` mid-edit logged an unexpected error — fixed ("Stop running edits
+  quietly on shutdown"), retest pending.
   Player and console commands run off the region threads; reads use chunk snapshots, writes are applied on the owning
   regions in batches per tick. This addresses #1 (no clipping inside the engine), #3 (console edits work), #7 (no
   region freeze) and #10 (player calls from worker threads); tools/brushes and command blocks still use the old path.
