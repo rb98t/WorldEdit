@@ -54,9 +54,7 @@ import org.enginehub.linbus.tree.LinCompoundTag;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
-import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 import javax.annotation.Nullable;
 
@@ -73,8 +71,6 @@ public class BukkitPlayer extends AbstractPlayerActor {
         this.plugin = plugin;
         this.player = player;
     }
-
-    private final Map<String, Boolean> offThreadPermissions = new ConcurrentHashMap<>();
 
     /**
      * On Folia, most player methods may only run on the player's own thread. WorldEdit calls them from worker threads
@@ -252,12 +248,43 @@ public class BukkitPlayer extends AbstractPlayerActor {
     @Override
     public boolean hasPermission(String perm) {
         if (onOtherThread()) {
-            // Bukkit's op check needs the player's thread; cache per wrapper, which lives for one command
-            return offThreadPermissions.computeIfAbsent(perm, p -> onPlayerThread(() -> hasPermission(p)));
+            return hasPermissionOffThread(perm);
         }
         return (!plugin.getLocalConfiguration().noOpPermissions && player.isOp())
                 || plugin.getPermissionsResolver().hasPermission(
                         player.getWorld().getName(), player, perm);
+    }
+
+    /**
+     * Permission check that never waits for the player's thread. Paper builds command trees on its async command
+     * builder pool and asks for every command's permission there; waiting a tick per command stalls the pool and
+     * a player who leaves meanwhile aborts the whole tree. Player#isOp needs the player's thread on Folia, so the op
+     * list is read from the server instead, and a resolver that still touches thread-bound state falls back to
+     * Bukkit's permission check (thread-safe with LuckPerms).
+     */
+    private boolean hasPermissionOffThread(String perm) {
+        if (!plugin.getLocalConfiguration().noOpPermissions && isOperator()) {
+            return true;
+        }
+        try {
+            return plugin.getPermissionsResolver().hasPermission(player.getWorld().getName(), player, perm);
+        } catch (IllegalStateException _) {
+            try {
+                return player.hasPermission(perm);
+            } catch (IllegalStateException _) {
+                return false;
+            }
+        }
+    }
+
+    private boolean isOperator() {
+        UUID uuid = player.getUniqueId();
+        for (var operator : Bukkit.getOperators()) {
+            if (uuid.equals(operator.getUniqueId())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @Override
