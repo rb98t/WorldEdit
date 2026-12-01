@@ -505,5 +505,7 @@
     "worldedit.version.bukkit.unsupported-adapter": "This WorldEdit version does not fully support your version of Bukkit. Block entities (e.g. chests) will be empty, block properties (e.g. rotation) will be missing, and other things may not work. Update WorldEdit to restore this functionality:\n{0}",
     "worldedit.bukkit.no-edit-without-adapter": "Editing on unsupported versions is disabled.",
     "worldedit.bukkit.unsupported-on-folia": "This feature of WorldEdit is currently not supported on Folia.",
-    "worldedit.bukkit.unsupported-on-non-paper": "This feature of WorldEdit is currently not supported on non-Paper servers."
+    "worldedit.bukkit.unsupported-on-non-paper": "This feature of WorldEdit is currently not supported on non-Paper servers.",
+    "worldedit.bukkit.folia.skipped-outside-region": "{0} block changes were skipped because they are outside the Folia region you are in. Move closer to the area or edit a smaller part of it.",
+    "worldedit.bukkit.folia.read-outside-region": "Cannot read the world at {0}: it is outside the Folia region you are in. Move closer to the area or use a smaller one."
 }

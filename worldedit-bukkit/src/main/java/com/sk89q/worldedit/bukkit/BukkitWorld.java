@@ -28,6 +28,7 @@ import com.sk89q.worldedit.blocks.BaseItem;
 import com.sk89q.worldedit.blocks.BaseItemStack;
 import com.sk89q.worldedit.bukkit.adapter.BukkitImplAdapter;
 import com.sk89q.worldedit.bukkit.adapter.UnsupportedVersionEditException;
+import com.sk89q.worldedit.bukkit.folia.FoliaRegionAccess;
 import com.sk89q.worldedit.entity.BaseEntity;
 import com.sk89q.worldedit.extent.Extent;
 import com.sk89q.worldedit.function.mask.Mask;
@@ -498,8 +499,15 @@ public class BukkitWorld extends AbstractWorld {
 
     private static volatile boolean hasWarnedImplError = false;
 
+    private void checkFoliaRead(BlockVector3 position) {
+        if (WorldEditPlugin.getInstance().isFolia()) {
+            FoliaRegionAccess.checkRead(getWorld(), position);
+        }
+    }
+
     @Override
     public com.sk89q.worldedit.world.block.BlockState getBlock(BlockVector3 position) {
+        checkFoliaRead(position);
         BukkitImplAdapter adapter = WorldEditPlugin.getInstance().getBukkitImplAdapter();
         if (adapter != null) {
             try {
@@ -545,6 +553,7 @@ public class BukkitWorld extends AbstractWorld {
 
     @Override
     public BaseBlock getFullBlock(BlockVector3 position) {
+        checkFoliaRead(position);
         BukkitImplAdapter adapter = WorldEditPlugin.getInstance().getBukkitImplAdapter();
         if (adapter != null) {
             return adapter.getFullBlock(BukkitAdapter.adapt(getWorld(), position));
@@ -579,6 +588,7 @@ public class BukkitWorld extends AbstractWorld {
 
     @Override
     public BiomeType getBiome(BlockVector3 position) {
+        checkFoliaRead(position);
         BukkitImplAdapter adapter = WorldEditPlugin.getInstance().getBukkitImplAdapter();
         if (adapter != null) {
             return adapter.getBiome(BukkitAdapter.adapt(getWorld(), position));
