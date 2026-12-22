@@ -34,6 +34,7 @@ import com.sk89q.worldedit.blocks.BaseItem;
 import com.sk89q.worldedit.blocks.BaseItemStack;
 import com.sk89q.worldedit.bukkit.BukkitAdapter;
 import com.sk89q.worldedit.bukkit.adapter.BukkitImplAdapter;
+import com.sk89q.worldedit.bukkit.adapter.ChunkSnapshotAccess;
 import com.sk89q.worldedit.entity.BaseEntity;
 import com.sk89q.worldedit.extension.platform.Watchdog;
 import com.sk89q.worldedit.extent.Extent;
@@ -812,6 +813,17 @@ public final class PaperweightAdapter implements BukkitImplAdapter {
             throw new IllegalStateException("Regen failed.", e);
         }
 
+        return true;
+    }
+
+    @Override
+    public ChunkSnapshotAccess snapshotChunk(World world, int chunkX, int chunkZ) {
+        ServerLevel level = ((CraftWorld) world).getHandle();
+        return new PaperweightChunkSnapshot(this, level, level.getChunk(chunkX, chunkZ));
+    }
+
+    @Override
+    public boolean supportsChunkSnapshots() {
         return true;
     }
 
