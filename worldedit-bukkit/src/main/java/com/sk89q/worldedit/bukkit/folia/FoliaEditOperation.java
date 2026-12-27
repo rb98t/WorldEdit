@@ -362,12 +362,14 @@ public final class FoliaEditOperation {
 
     private void submit(ChunkWork work) {
         work.unsubmitted = 0;
-        if (work.pending.isEmpty() || !work.scheduled.compareAndSet(false, true)) {
-            // Nothing to do, or the running task picks up the new changes
-            return;
+        synchronized (work) {
+            if (work.pending.isEmpty() || !work.scheduled.compareAndSet(false, true)) {
+                // Nothing to do, or the running task picks up the new changes
+                return;
+            }
+            acquire(applySlots);
+            work.drained = new CompletableFuture<>();
         }
-        acquire(applySlots);
-        work.drained = new CompletableFuture<>();
         schedule(work, false);
     }
 
@@ -411,20 +413,22 @@ public final class FoliaEditOperation {
                 break;
             }
         }
-        if (!work.pending.isEmpty()) {
-            schedule(work, true);
-            return;
+        synchronized (work) {
+            if (!work.pending.isEmpty()) {
+                schedule(work, true);
+                return;
+            }
+            finishLocked(work, null);
         }
-        work.scheduled.set(false);
-        if (!work.pending.isEmpty() && work.scheduled.compareAndSet(false, true)) {
-            // Changes were queued between the last poll and clearing the flag
-            schedule(work, true);
-            return;
-        }
-        finish(work, null);
     }
 
     private void finish(ChunkWork work, @Nullable Throwable failure) {
+        synchronized (work) {
+            finishLocked(work, failure);
+        }
+    }
+
+    private void finishLocked(ChunkWork work, @Nullable Throwable failure) {
         work.scheduled.set(false);
         applySlots.release();
         if (failure == null) {

@@ -45,7 +45,8 @@ public class PaperweightWorldNativeAccess implements WorldNativeAccess<LevelChun
 
     private final PaperweightAdapter adapter;
     private final WeakReference<ServerLevel> world;
-    private SideEffectSet sideEffectSet;
+    // Folia: multiple region threads share one BukkitWorld/WorldNativeAccess concurrently; keep sideEffectSet per-thread.
+    private static final ThreadLocal<SideEffectSet> SIDE_EFFECT_SET = new ThreadLocal<>();
 
     public PaperweightWorldNativeAccess(PaperweightAdapter adapter, WeakReference<ServerLevel> world) {
         this.adapter = adapter;
@@ -58,7 +59,16 @@ public class PaperweightWorldNativeAccess implements WorldNativeAccess<LevelChun
 
     @Override
     public void setCurrentSideEffectSet(SideEffectSet sideEffectSet) {
-        this.sideEffectSet = sideEffectSet;
+        if (sideEffectSet == null) {
+            SIDE_EFFECT_SET.remove();
+        } else {
+            SIDE_EFFECT_SET.set(sideEffectSet);
+        }
+    }
+
+    private SideEffectSet currentSideEffectSet() {
+        SideEffectSet set = SIDE_EFFECT_SET.get();
+        return set != null ? set : SideEffectSet.defaults();
     }
 
     @Override
@@ -79,7 +89,7 @@ public class PaperweightWorldNativeAccess implements WorldNativeAccess<LevelChun
     @Nullable
     @Override
     public net.minecraft.world.level.block.state.BlockState setBlockState(LevelChunk chunk, BlockPos position, net.minecraft.world.level.block.state.BlockState state) {
-        return chunk.setBlockState(position, state, this.sideEffectSet.shouldApply(SideEffect.UPDATE) ? 0 : 512);
+        return chunk.setBlockState(position, state, currentSideEffectSet().shouldApply(SideEffect.UPDATE) ? 0 : 512);
     }
 
     @Override
@@ -131,7 +141,7 @@ public class PaperweightWorldNativeAccess implements WorldNativeAccess<LevelChun
     @Override
     public void notifyNeighbors(BlockPos pos, net.minecraft.world.level.block.state.BlockState oldState, net.minecraft.world.level.block.state.BlockState newState) {
         ServerLevel world = getWorld();
-        if (sideEffectSet.shouldApply(SideEffect.EVENTS)) {
+        if (currentSideEffectSet().shouldApply(SideEffect.EVENTS)) {
             world.updateNeighborsAt(pos, oldState.getBlock());
         } else {
             // When we don't want events, manually run the physics without them.
@@ -162,7 +172,7 @@ public class PaperweightWorldNativeAccess implements WorldNativeAccess<LevelChun
     public void updateNeighbors(BlockPos pos, net.minecraft.world.level.block.state.BlockState oldState, net.minecraft.world.level.block.state.BlockState newState, int recursionLimit) {
         ServerLevel world = getWorld();
         oldState.updateIndirectNeighbourShapes(world, pos, NOTIFY, recursionLimit);
-        if (sideEffectSet.shouldApply(SideEffect.EVENTS)) {
+        if (currentSideEffectSet().shouldApply(SideEffect.EVENTS)) {
             CraftWorld craftWorld = world.getWorld();
             BlockPhysicsEvent event = new BlockPhysicsEvent(craftWorld.getBlockAt(pos.getX(), pos.getY(), pos.getZ()), newState.asBlockData());
             world.getCraftServer().getPluginManager().callEvent(event);

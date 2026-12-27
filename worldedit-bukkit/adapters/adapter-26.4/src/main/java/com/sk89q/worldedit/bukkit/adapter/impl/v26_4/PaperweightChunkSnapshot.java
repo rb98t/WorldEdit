@@ -98,7 +98,8 @@ final class PaperweightChunkSnapshot implements ChunkSnapshotAccess {
 
     @Override
     public BiomeType getBiome(int x, int y, int z) {
-        BiomeType override = biomeOverrides.get(BlockPos.asLong(x >> 2, y >> 2, z >> 2));
+        // MC 26.4 stores biomes at full block resolution (16x16x16 per section).
+        BiomeType override = biomeOverrides.get(BlockPos.asLong(x, y, z));
         if (override != null) {
             return override;
         }
@@ -107,7 +108,7 @@ final class PaperweightChunkSnapshot implements ChunkSnapshotAccess {
             section = y < (minSectionY << 4) ? sections[0] : sections[sections.length - 1];
         }
         return adapter.adapt(section.getBiome(
-            QuartPos.fromBlock(x) & 3, QuartPos.fromBlock(y) & 3, QuartPos.fromBlock(z) & 3
+            x & 15, y & 15, z & 15
         ).value());
     }
 
@@ -129,6 +130,6 @@ final class PaperweightChunkSnapshot implements ChunkSnapshotAccess {
 
     @Override
     public void setBiome(int x, int y, int z, BiomeType biome) {
-        biomeOverrides.put(BlockPos.asLong(x >> 2, y >> 2, z >> 2), biome);
+        biomeOverrides.put(BlockPos.asLong(x, y, z), biome);
     }
 }

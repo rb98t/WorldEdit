@@ -454,8 +454,8 @@ public final class PaperweightAdapter implements BukkitImplAdapter {
         return state.toBaseBlock();
     }
 
-    private static final HashMap<BiomeType, Holder<Biome>> biomeTypeToNMSCache = new HashMap<>();
-    private static final HashMap<Holder<Biome>, BiomeType> biomeTypeFromNMSCache = new HashMap<>();
+    private static final Map<BiomeType, Holder<Biome>> biomeTypeToNMSCache = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final Map<Holder<Biome>, BiomeType> biomeTypeFromNMSCache = new java.util.concurrent.ConcurrentHashMap<>();
 
     @Override
     public BiomeType getBiome(Location location) {
