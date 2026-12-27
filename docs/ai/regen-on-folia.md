@@ -1,8 +1,9 @@
 # `//regen` on Folia
 
-Status (2026-10-15): **implemented on `fork/7.4.x`** (adapter `v26_3` only), commits "Support //regen without a
-temporary world", "Generate regen chunks in parallel, refuse seeds" and "Fix //regen crash on structure starts".
-Live-tested 2026-10-15 (§7): all scenarios pass after the structure-start fix. See also gap #6 in
+Status (2026-12-27): **implemented on `fork/7.4.x`** (adapters `v26_3` and `v26_4`), commits "Support //regen without a
+temporary world", "Generate regen chunks in parallel, refuse seeds", "Fix //regen crash on structure starts", and
+"Port detached //regen to the 26.4 adapter".
+Live-tested on 26.3 (2026-10-15, §7); 26.4.1 uses full 1×1×1 block biome lookup (`chunk.getBiome(x, y, z)`) and is pending live retest. See also gap #6 in
 [`folia-support-status.md`](folia-support-status.md).
 
 ## 1. How regen works on Paper (unchanged)

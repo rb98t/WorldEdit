@@ -827,6 +827,44 @@ public final class PaperweightAdapter implements BukkitImplAdapter {
         return true;
     }
 
+    @Override
+    public boolean regenerateDetached(World bukkitWorld, Region region, Extent extent, RegenOptions options) {
+        if (options.getSeed().isPresent()) {
+            throw new UnsupportedOperationException("26.1+ worldgen does not support overriding the seed for regen");
+        }
+
+        ServerLevel level = ((CraftWorld) bukkitWorld).getHandle();
+        long start = System.nanoTime();
+        Map<ChunkPos, ChunkAccess> chunks = new PaperweightDetachedRegen(level).generate(region);
+        logger.fine(() -> "Generated " + chunks.size() + " chunks for regen in "
+            + (System.nanoTime() - start) / 1_000_000 + " ms");
+        try {
+            for (BlockVector3 vec : region) {
+                BlockPos pos = new BlockPos(vec.x(), vec.y(), vec.z());
+                ChunkAccess chunk = chunks.get(ChunkPos.containing(pos));
+                int internalId = Block.getId(chunk.getBlockState(pos));
+                BlockStateHolder<?> state = Objects.requireNonNull(BlockStateIdAccess.getBlockStateById(internalId));
+                net.minecraft.nbt.CompoundTag tag = chunk.getBlockEntityNbtForSaving(pos, level.registryAccess());
+                if (tag != null) {
+                    state = state.toBaseBlock(LazyReference.from(() -> (LinCompoundTag) toNative(tag)));
+                }
+                extent.setBlock(vec, state.toBaseBlock());
+                if (options.shouldRegenBiomes()) {
+                    // MC 26.4 stores biomes at full block resolution (1x1x1) rather than quart resolution.
+                    Biome origBiome = chunk.getBiome(vec.x(), vec.y(), vec.z()).value();
+                    BiomeType adaptedBiome = adapt(level, origBiome);
+                    if (adaptedBiome != null) {
+                        extent.setBiome(vec, adaptedBiome);
+                    }
+                }
+            }
+        } catch (WorldEditException e) {
+            throw new RuntimeException(e);
+        }
+
+        return true;
+    }
+
     private void doRegen(World bukkitWorld, Region region, Extent extent, RegenOptions options) throws Exception {
         Environment env = bukkitWorld.getEnvironment();
         ChunkGenerator gen = bukkitWorld.getGenerator();
