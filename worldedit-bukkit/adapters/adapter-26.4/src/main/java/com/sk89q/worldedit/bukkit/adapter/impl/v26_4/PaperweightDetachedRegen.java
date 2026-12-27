@@ -56,6 +56,7 @@ final class PaperweightDetachedRegen {
     private static final List<ChunkStatus> STEPS = List.of(
         ChunkStatus.STRUCTURE_STARTS,
         ChunkStatus.STRUCTURE_REFERENCES,
+        ChunkStatus.NOISE_BIOMES,
         ChunkStatus.BIOMES,
         ChunkStatus.TERRAIN,
         ChunkStatus.FEATURES
